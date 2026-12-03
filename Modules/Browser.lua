@@ -1,0 +1,1434 @@
+local ADDON_NAME, ns = ...
+local L = ns.L
+
+-- Ventana principal (/rfinder):
+--   arriba:     profesión activa, buscador y filtros
+--   izquierda:  lista de recetas que te faltan (panel con marco)
+--   derecha:    detalle de la receta seleccionada (panel del mismo tamaño)
+--   lateral:    pestañas con el icono de cada profesión y, abajo, la tuerca
+--               de opciones
+
+local WIDTH, HEIGHT = 780, 538
+local ROW_HEIGHT = 20
+local NUM_ROWS = 19
+-- Dos paneles del mismo tamaño (lista a la izquierda, detalle a la derecha),
+-- cada uno con su marco.
+local PANEL_X = 12                         -- margen izquierdo de la ventana
+local PANEL_TOP = -94                      -- donde empiezan los paneles
+local PANEL_GAP = 10                       -- separación entre los dos
+local PANEL_WIDTH = (WIDTH - 2 * PANEL_X - PANEL_GAP) / 2
+local COLUMNS_HEIGHT = 18                  -- cabecera "Nombre / Fuente / Nivel" de la lista
+local PANEL_HEIGHT = NUM_ROWS * ROW_HEIGHT + 12 + COLUMNS_HEIGHT
+local RIGHT_X = PANEL_X + PANEL_WIDTH + PANEL_GAP
+-- Ancho útil de cada panel (descontando márgenes y la barra de scroll).
+local CONTENT_WIDTH = PANEL_WIDTH - 6 - 30
+local LIST_WIDTH = CONTENT_WIDTH + 30      -- (las filas miden LIST_WIDTH - 30)
+local WORLD_PAGE = 20 -- mobs de drop mundial que se añaden con cada "mostrar más"
+
+local GetItemInfo = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+local GetItemIcon = (C_Item and C_Item.GetItemIconByID) or GetItemIcon
+
+local RANK_NAMES = { [1] = L.RANK_ELITE, [2] = L.RANK_RARE_ELITE, [3] = L.RANK_BOSS, [4] = L.RANK_RARE }
+
+-- Estado de la ventana: qué filtros hay puestos y qué está seleccionado.
+local state = {
+    prof = nil,         -- profesión mostrada ("enchanting"...)
+    search = "",        -- texto del buscador (en minúsculas)
+    -- Categorías visibles (el desplegable "Filtros"). Todas activas al empezar.
+    filters = { loot = true, quest = true, vendor = true, trainer = true, container = true, object = true },
+    selected = nil,     -- itemID de la receta seleccionada
+    char = nil,         -- personaje que se ve ("Nombre-Reino"); nil = el conectado
+    worldShown = 20,    -- cuántos mobs de un drop mundial se muestran
+    list = {},          -- itemIDs que pasan los filtros, ya ordenados
+}
+
+-- Personaje cuya lista se está viendo (state.char, clave "Nombre-Reino"):
+-- por defecto el conectado. Sus profesiones y recetas conocidas salen de lo
+-- guardado en RecipeFinderDB.
+local function ViewChar() return state.char or ns.charKey end
+local function ViewProfs() return ns.GetCharProfessions(ViewChar()) end
+local function ViewKnown(recipe) return ns.IsRecipeKnownByChar(ViewChar(), recipe) end
+
+local frame -- la ventana; se crea la primera vez que se abre
+
+-- Tooltip propio con fondo oscuro, para los iconos de categoría y los enlaces
+-- de ubicación. No tocamos el GameTooltip del juego para no oscurecer los
+-- tooltips de todo lo demás. El marco del tooltip (NineSlice) es un hijo, así
+-- que se dibuja ENCIMA de esta textura negra: su fondo semitransparente queda
+-- sobre negro y se ve oscuro.
+local tip = CreateFrame("GameTooltip", "RecipeFinderTooltip", UIParent, "GameTooltipTemplate")
+tip:SetFrameStrata("TOOLTIP")
+local tipBg = tip:CreateTexture(nil, "BACKGROUND", nil, -8)
+tipBg:SetPoint("TOPLEFT", 3, -3)
+tipBg:SetPoint("BOTTOMRIGHT", -3, 3)
+tipBg:SetColorTexture(0, 0, 0, 0.95)
+
+---------------------------------------------------------------------------
+-- Categorías: de dónde sale una receta. Cada una con un icono del juego.
+---------------------------------------------------------------------------
+local CATEGORY_ORDER = { "loot", "object", "container", "quest", "vendor", "trainer" }
+local CATEGORIES = {
+    loot    = { label = L.CAT_LOOT,    icon = "Interface\\Icons\\INV_Misc_Bag_10" },
+    quest   = { label = L.CAT_QUEST,   icon = "Interface\\GossipFrame\\AvailableQuestIcon" },
+    vendor  = { label = L.CAT_VENDOR,  icon = "Interface\\GossipFrame\\VendorGossipIcon" },
+    trainer = { label = L.CAT_TRAINER, icon = "Interface\\GossipFrame\\TrainerGossipIcon" },
+    container = { label = L.CAT_CONTAINER, icon = "Interface\\Icons\\INV_Misc_Gift_01" },
+    object  = { label = L.CAT_OBJECT,  icon = "Interface\\Icons\\INV_Box_01" },
+}
+-- Como mucho, un icono por categoría en cada fila de la lista.
+local MAX_ROW_ICONS = #CATEGORY_ORDER
+-- El botín que se liga al recogerlo lleva su propio icono (calavera).
+local BOP_ICON = "Interface\\Icons\\INV_Misc_Bone_HumanSkull_01"
+-- Marca verde de "ya aprendida" (la de las comprobaciones de banda).
+local READY_CHECK_ICON = "|TInterface\\RaidFrame\\ReadyCheck-Ready:14:14|t"
+
+-- Tipo de fuente (drop, world, quest...) -> categoría.
+local SOURCE_CATEGORY = {
+    drop = "loot", world = "loot", quest = "quest", vendor = "vendor", trainer = "trainer",
+    container = "container", object = "object",
+}
+
+-- Conjunto de categorías de una receta: { loot = true, vendor = true, ... }
+local function GetCategories(recipe)
+    local cats = {}
+    for _, s in ipairs(ns.GetAvailableSources(recipe)) do
+        local cat = SOURCE_CATEGORY[s.type]
+        if cat then cats[cat] = true end
+    end
+    return cats
+end
+
+-- Una receta pasa el filtro si alguna de sus categorías está activada.
+local function PassesFilters(recipe)
+    local any = false
+    for cat in pairs(GetCategories(recipe)) do
+        any = true
+        if state.filters[cat] then return true end
+    end
+    -- Sin fuente conocida (recetas nuevas de Forever leídas de la ventana de
+    -- la profesión): sólo con todos los filtros activados.
+    if not any then
+        for _, cat in ipairs(CATEGORY_ORDER) do
+            if not state.filters[cat] then return false end
+        end
+        return true
+    end
+    return false
+end
+
+---------------------------------------------------------------------------
+-- Filtrado y ordenación
+---------------------------------------------------------------------------
+local function RebuildList()
+    wipe(state.list)
+    -- "Puedo aprenderla ya": sólo las que tu nivel permite. No se aplica al
+    -- ver una profesión que no tienes (no saldría ninguna).
+    local rank = ViewProfs()[state.prof] or 0
+    local learnableOnly = ns.GetSetting("learnableOnly") and not state.other
+    for itemID, recipe in pairs(ns.Data.recipes) do
+        if recipe.prof == state.prof
+            and (ns.GetSetting("showKnown") or not ViewKnown(recipe))
+            and (not learnableOnly or ns.GetRecipeSkill(recipe) <= rank)
+            and PassesFilters(recipe)
+            and (state.search == "" or ns.GetRecipeName(itemID):lower():find(state.search, 1, true))
+        then
+            state.list[#state.list + 1] = itemID
+        end
+    end
+    -- Orden: la columna elegida en la cabecera (nivel, nombre o fuente),
+    -- ascendente o descendente; a igualdad, por nivel y luego por nombre.
+    -- Calculamos los valores una vez por receta (no en cada comparación).
+    local sortBy = ns.GetSetting("sortBy") or "level"
+    local asc = ns.GetSetting("sortAsc") ~= false
+    local skill, name, source = {}, {}, {}
+    for _, key in ipairs(state.list) do
+        local recipe = ns.Data.recipes[key]
+        skill[key] = ns.GetRecipeSkill(recipe)
+        name[key] = ns.GetRecipeShortName(key):lower()
+        -- Fuente: la primera categoría de la receta en el orden de los
+        -- filtros (botín, cofre, contenedor, misión, vendedor, instructor);
+        -- sin fuente conocida, al final.
+        local cats, first = GetCategories(recipe), #CATEGORY_ORDER + 1
+        for i, cat in ipairs(CATEGORY_ORDER) do
+            if cats[cat] then first = i break end
+        end
+        source[key] = first
+    end
+    local primary = (sortBy == "name" and name) or (sortBy == "source" and source) or skill
+    table.sort(state.list, function(a, b)
+        if primary[a] ~= primary[b] then
+            if asc then return primary[a] < primary[b] end
+            return primary[a] > primary[b]
+        end
+        if skill[a] ~= skill[b] then return skill[a] < skill[b] end
+        if name[a] ~= name[b] then return name[a] < name[b] end
+        return a < b
+    end)
+end
+
+---------------------------------------------------------------------------
+-- Panel de detalle
+---------------------------------------------------------------------------
+local function ColorText(hex, text)
+    return "|cff" .. hex .. text .. "|r"
+end
+
+-- Sin probabilidad (fuentes vistas por ti, ver Learn.lua): nil.
+local function FormatChance(chance)
+    if not chance or chance <= 0 then return nil end
+    if chance >= 1 then return ("%d%%"):format(chance + 0.5) end
+    return ("%.2f%%"):format(chance)
+end
+
+-- Nombre del NPC y, aparte, "(nivel 28, élite)".
+local function NpcParts(npcID)
+    local npc = ns.Data.npcs[npcID]
+    if not npc then return "NPC " .. npcID, "" end
+    local extra = RANK_NAMES[npc.rank] and (", " .. RANK_NAMES[npc.rank]) or ""
+    -- NPC vistos por ti sin nivel conocido: sólo el rango (si lo hay).
+    if (npc.minLevel or 0) <= 0 then
+        return npc.name, extra ~= "" and ("(" .. extra:sub(3) .. ")") or ""
+    end
+    local level = npc.minLevel == npc.maxLevel and npc.minLevel or (npc.minLevel .. "-" .. npc.maxLevel)
+    return npc.name, ("(%s %s%s)"):format(L.LEVEL, level, extra)
+end
+
+-- Bloque de una fuente (una fila en el detalle):
+--   name   nombre (blanco)            sub    texto gris tras el nombre
+--   right  texto a la derecha (%)     kind/id  sitio en el mapa (si lo hay)
+-- Si el sitio tiene posición en el mapa, la fila entera es clicable.
+local function Entry(name, sub, right, kind, id)
+    local e = { entry = true, name = name, sub = sub, right = right }
+    if kind then
+        e.kind, e.id = kind, id
+        e.loc = ns.GetPlaceLocation(kind, id)
+        local pos = ns.GetPlacePosition(kind, id)
+        e.clickable = pos and pos.mapID and true or false
+    end
+    return e
+end
+
+
+-- Nombre de un contenedor (definido en Tooltip.lua).
+local function ContainerName(itemID)
+    return ns.GetContainerName(itemID)
+end
+
+-- Agrupa fuentes por nombre ("Solid Chest" puede ser 10 cofres distintos):
+-- devuelve una lista { name, chance (la mayor), id (uno con posición), count }.
+local function GroupByName(sources, getName, hasPosition)
+    local groups, order = {}, {}
+    for _, s in ipairs(sources) do
+        local id = s.object or s.item
+        local name = getName(id)
+        local g = groups[name]
+        if not g then
+            g = { name = name, chance = 0, count = 0 }
+            groups[name] = g
+            order[#order + 1] = g
+        end
+        -- Para cofres contamos sitios del mundo, no variantes del cofre.
+        local obj = s.object and ns.Data.objects[s.object]
+        g.count = g.count + (obj and obj.spawnCount or 1)
+        g.chance = math.max(g.chance, s.chance or 0)
+        if not g.id or (hasPosition and not hasPosition(g.id) and hasPosition(id)) then g.id = id end
+    end
+    table.sort(order, function(a, b) return a.chance > b.chance end)
+    return order
+end
+
+-- Secciones plegadas (clic en el título). Se guardan en RecipeFinderDB para
+-- que sigan igual al cambiar de receta y entre sesiones.
+local function CollapsedSections()
+    RecipeFinderDB.collapsed = RecipeFinderDB.collapsed or {}
+    return RecipeFinderDB.collapsed
+end
+
+local UpdateDetail -- se define más abajo (las cabeceras la llaman al hacer clic)
+
+-- El detalle se construye como una lista de bloques, en orden:
+--   { text = "líneas..." }                       -> un FontString
+--   { header = clave, icon, title, extra, collapsed } -> un botón de cabecera
+local function BuildDetailBlocks(itemID)
+    local recipe = ns.Data.recipes[itemID]
+    local blocks, lines = {}, {}
+    local hidden = false -- ¿está plegada la sección actual?
+    -- add: línea de contenido (no se muestra si la sección está plegada).
+    local add = function(s) if not hidden then lines[#lines + 1] = s end end
+    -- Pasa las líneas acumuladas a un bloque de texto.
+    local function flush()
+        if #lines > 0 then blocks[#blocks + 1] = { text = table.concat(lines, "\n") } end
+        lines = {}
+    end
+    -- Cabecera de sección (botón con fondo; clic = plegar/desplegar).
+    local function header(key, icon, title, extra)
+        flush()
+        hidden = CollapsedSections()[key] and true or false
+        blocks[#blocks + 1] = { header = key, icon = icon, title = title, extra = extra, collapsed = hidden }
+    end
+    -- Fila de una fuente (ver Entry); tampoco sale si la sección está plegada.
+    local function entry(e)
+        if hidden then return end
+        flush()
+        blocks[#blocks + 1] = e
+    end
+    local function chanceText(chance)
+        local text = FormatChance(chance)
+        return text and ColorText("ffd100", text)
+    end
+
+    local rank = ViewProfs()[recipe.prof] or 0
+    local skill = ns.GetRecipeSkill(recipe)
+    local skillColor = rank >= skill and "40ff40" or "ff4040"
+    add(("%s %s"):format(ns.GetProfessionName(recipe.prof), ColorText(skillColor, "(" .. skill .. ")")))
+    if recipe.bop then add(ColorText("ffd100", L.BOP)) end
+    if ViewKnown(recipe) then add(READY_CHECK_ICON .. " " .. ColorText("40ff40", L.ALREADY_KNOWN)) end
+
+    local drops, trainers, containers, objects, others = {}, {}, {}, {}, {}
+    for _, s in ipairs(ns.GetAvailableSources(recipe)) do
+        if s.type == "drop" then drops[#drops + 1] = s
+        elseif s.type == "trainer" then trainers[#trainers + 1] = s
+        elseif s.type == "container" then containers[#containers + 1] = s
+        elseif s.type == "object" then objects[#objects + 1] = s
+        else others[#others + 1] = s end
+    end
+
+    -- Cofres y objetos del mundo, agrupados por nombre, con ubicación clicable.
+    if #objects > 0 then
+        header("object", CATEGORIES.object.icon, L.FOUND_IN_OBJECTS)
+        local groups = GroupByName(objects,
+            function(id) local o = ns.Data.objects[id]; return o and o.name or ("#" .. id) end,
+            function(id) return ns.HasPlacePosition(ns.Data.objects[id]) end)
+        for _, g in ipairs(groups) do
+            local places = g.count > 1 and L.N_PLACES:format(g.count) or ""
+            entry(Entry(g.name, places, chanceText(g.chance), "obj", g.id))
+        end
+    end
+
+    -- Contenedores: objetos que se abren (regalos, sacos, cajas de seguridad).
+    if #containers > 0 then
+        header("container", CATEGORIES.container.icon, L.FOUND_IN_CONTAINERS)
+        for _, g in ipairs(GroupByName(containers, ContainerName)) do
+            entry(Entry(g.name, "", chanceText(g.chance)))
+        end
+    end
+
+    -- Instructores: todos enseñan lo mismo por el mismo precio, así que
+    -- ponemos el coste una vez y luego la lista con sus ubicaciones.
+    if #trainers > 0 then
+        local cost = GetCoinTextureString and GetCoinTextureString(trainers[1].cost) or (trainers[1].cost .. " c")
+        header("trainer", CATEGORIES.trainer.icon, L.TRAINERS, cost)
+        for _, s in ipairs(trainers) do
+            local name, sub = NpcParts(s.npc)
+            entry(Entry(name, sub, nil, "npc", s.npc))
+        end
+    end
+
+    if #drops > 0 then
+        header("drop", recipe.bop and BOP_ICON or CATEGORIES.loot.icon, L.DROPPED_BY)
+        for _, s in ipairs(drops) do
+            local name, sub = NpcParts(s.npc)
+            entry(Entry(name, sub, chanceText(s.chance), "npc", s.npc))
+        end
+    end
+
+    -- Vendedores y misiones: una sola cabecera por tipo, aunque haya varios.
+    local lastType
+    for _, s in ipairs(others) do
+        if s.type == "world" then
+            header("world", recipe.bop and BOP_ICON or CATEGORIES.loot.icon, L.WORLD_DROP_TITLE)
+            add("  " .. L.WORLD_DROP_DETAIL:format(s.mobs, s.minLevel, s.maxLevel, FormatChance(s.chance) or "?"))
+            -- Lista plana { npc, %, npc, %, ... }: mostramos state.worldShown mobs.
+            local list = ns.Data.worldDrops and ns.Data.worldDrops[itemID] or {}
+            local total = #list / 2
+            for i = 1, math.min(state.worldShown, total) do
+                local npcID, chance = list[i * 2 - 1], list[i * 2]
+                local name, sub = NpcParts(npcID)
+                entry(Entry(name, sub, chanceText(chance), "npc", npcID))
+            end
+            if total > state.worldShown then
+                add(("  |Hrfinder:more|h|cff4da6ff[%s]|r|h"):format(
+                    L.SHOW_MORE:format(math.min(WORLD_PAGE, total - state.worldShown), total - state.worldShown)))
+            end
+        elseif s.type == "vendor" then
+            if lastType ~= "vendor" then header("vendor", CATEGORIES.vendor.icon, L.VENDORS) end
+            local name, sub = NpcParts(s.npc)
+            entry(Entry(name, sub, s.limited and ColorText("999999", L.LIMITED) or nil, "npc", s.npc))
+        elseif s.type == "quest" then
+            local q = ns.Data.quests[s.quest]
+            if lastType ~= "quest" then header("quest", CATEGORIES.quest.icon, L.QUESTS) end
+            -- La misión, y debajo quién la da (con su ubicación clicable).
+            local givers = q and q.givers or {}
+            local qName = ColorText("ffd100", tostring(q and q.name or s.quest))
+            local qSub = ("(%s %s)"):format(L.LEVEL, q and q.level or "?")
+            if #givers == 0 then
+                entry(Entry(qName, qSub))
+            end
+            for _, giver in ipairs(givers) do
+                local name, sub = NpcParts(giver)
+                local e = Entry(qName, qSub, nil, "npc", giver)
+                e.loc = L.QUEST_GIVER .. ": " .. name .. " - " .. (e.loc or L.UNKNOWN_LOCATION)
+                entry(e)
+            end
+        end
+        lastType = s.type
+    end
+    -- Sin ninguna fuente (receta nueva de Forever que sólo conocemos por la
+    -- ventana de la profesión).
+    if #ns.GetAvailableSources(recipe) == 0 then
+        add(" ")
+        add(ColorText("999999", L.UNKNOWN_SOURCE))
+    end
+    flush()
+    return blocks
+end
+
+-- Botón de cabecera de sección: fondo azul oscuro, brillo al pasar el
+-- ratón, [+/-], icono de la categoría, título y (opcional) texto a la derecha.
+local HEADER_HEIGHT = 22
+local function CreateSectionHeader(parent)
+    local b = CreateFrame("Button", nil, parent)
+    b:SetHeight(HEADER_HEIGHT)
+    local bg = b:CreateTexture(nil, "BACKGROUND")
+    bg:SetAllPoints()
+    bg:SetColorTexture(0.12, 0.18, 0.28, 0.7)
+    local line = b:CreateTexture(nil, "BORDER")
+    line:SetPoint("BOTTOMLEFT")
+    line:SetPoint("BOTTOMRIGHT")
+    line:SetHeight(1)
+    line:SetColorTexture(0.4, 0.6, 0.9, 0.6)
+    local hl = b:CreateTexture(nil, "HIGHLIGHT")
+    hl:SetAllPoints()
+    hl:SetColorTexture(0.4, 0.6, 1, 0.2)
+    b.toggle = b:CreateTexture(nil, "ARTWORK")
+    b.toggle:SetSize(14, 14)
+    b.toggle:SetPoint("LEFT", 4, 0)
+    b.icon = b:CreateTexture(nil, "ARTWORK")
+    b.icon:SetSize(16, 16)
+    b.icon:SetPoint("LEFT", b.toggle, "RIGHT", 4, 0)
+    b.label = b:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    b.label:SetPoint("LEFT", b.icon, "RIGHT", 6, 0)
+    b.extra = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    b.extra:SetPoint("RIGHT", -6, 0)
+    b:SetScript("OnClick", function(self)
+        local collapsed = CollapsedSections()
+        collapsed[self.key] = not collapsed[self.key] or nil
+        UpdateDetail(true)
+    end)
+    return b
+end
+
+-- Fila de una fuente: nombre (y texto gris) a la izquierda, % a la
+-- derecha y, debajo, la ubicación con un icono de mapa. Filas alternas con
+-- fondo un poco más claro. Si tiene posición, clic = mapa y marcador.
+local ENTRY_ONE_LINE, ENTRY_TWO_LINES = 20, 34
+local function CreateEntryRow(parent)
+    local r = CreateFrame("Button", nil, parent)
+    r.bg = r:CreateTexture(nil, "BACKGROUND")
+    r.bg:SetAllPoints()
+    r.bg:SetColorTexture(1, 1, 1, 0.05)
+    r.hl = r:CreateTexture(nil, "HIGHLIGHT")
+    r.hl:SetAllPoints()
+    r.hl:SetColorTexture(0.3, 0.6, 1, 0.18)
+    r.right = r:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    r.right:SetPoint("TOPRIGHT", -6, -4)
+    r.name = r:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    r.name:SetPoint("TOPLEFT", 8, -4)
+    r.name:SetPoint("RIGHT", r.right, "LEFT", -6, 0)
+    r.name:SetJustifyH("LEFT")
+    r.name:SetWordWrap(false)
+    r.pin = r:CreateTexture(nil, "ARTWORK")
+    r.pin:SetSize(12, 12)
+    r.pin:SetPoint("TOPLEFT", 14, -19)
+    r.pin:SetTexture("Interface\\Icons\\INV_Misc_Map_01")
+    r.loc = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    r.loc:SetPoint("LEFT", r.pin, "RIGHT", 4, 0)
+    r.loc:SetPoint("RIGHT", -6, 0)
+    r.loc:SetJustifyH("LEFT")
+    r.loc:SetWordWrap(false)
+    r:SetScript("OnClick", function(self)
+        if self.clickable then ns.ShowPlaceOnMap(self.kind, self.id) end
+    end)
+    r:SetScript("OnEnter", function(self)
+        if not self.clickable then return end
+        tip:SetOwner(self, "ANCHOR_CURSOR")
+        tip:SetText(L.CLICK_FOR_MAP)
+        tip:Show()
+    end)
+    r:SetScript("OnLeave", function() tip:Hide() end)
+    return r
+end
+
+function UpdateDetail(keepScroll)
+    local d = frame.detail
+    local scrollPos = d.scroll:GetVerticalScroll()
+    local itemID = state.selected
+    local blocks
+    if not itemID or not ns.Data.recipes[itemID] then
+        d.icon:Hide()
+        d.title:SetText("")
+        blocks = { { text = ColorText("999999", L.SELECT_RECIPE) } }
+    else
+        local recipe = ns.Data.recipes[itemID]
+        d.icon:SetTexture(ns.GetRecipeIcon(itemID))
+        d.icon:Show()
+        local color = ITEM_QUALITY_COLORS[recipe.quality]
+        d.title:SetText((color and color.hex or "") .. ns.GetRecipeName(itemID) .. "|r")
+        blocks = BuildDetailBlocks(itemID)
+    end
+
+    -- Colocar los bloques uno debajo de otro. Los FontString y botones se
+    -- reutilizan (d.texts, d.headers) y los que sobran se ocultan.
+    local width = d.child:GetWidth()
+    local y, nText, nHeader, nEntry = 0, 0, 0, 0
+    local stripe = 0 -- para alternar el fondo de las filas dentro de una sección
+    for i, block in ipairs(blocks) do
+        if block.entry then
+            nEntry = nEntry + 1
+            local r = d.entries[nEntry] or CreateEntryRow(d.child)
+            d.entries[nEntry] = r
+            stripe = stripe + 1
+            r:ClearAllPoints()
+            r:SetPoint("TOPLEFT", 0, -y)
+            r:SetWidth(width)
+            local hasLoc = block.kind ~= nil
+            r:SetHeight(hasLoc and ENTRY_TWO_LINES or ENTRY_ONE_LINE)
+            r.bg:SetShown(stripe % 2 == 0)
+            r.name:SetText(block.name .. ((block.sub or "") ~= "" and (" " .. ColorText("999999", block.sub)) or ""))
+            r.right:SetText(block.right or "")
+            r.pin:SetShown(hasLoc)
+            r.loc:SetShown(hasLoc)
+            if hasLoc then
+                r.pin:SetDesaturated(not block.clickable)
+                r.loc:SetText(block.clickable and ColorText("4da6ff", block.loc)
+                    or ColorText("888888", block.loc or L.UNKNOWN_LOCATION))
+            end
+            r.kind, r.id, r.clickable = block.kind, block.id, block.clickable
+            r:Show()
+            y = y + r:GetHeight() + 1
+        elseif block.header then
+            stripe = 0
+            nHeader = nHeader + 1
+            local b = d.headers[nHeader] or CreateSectionHeader(d.child)
+            d.headers[nHeader] = b
+            if i > 1 then y = y + 8 end -- aire antes de cada sección
+            b:ClearAllPoints()
+            b:SetPoint("TOPLEFT", 0, -y)
+            b:SetWidth(width)
+            b.key = block.header
+            b.toggle:SetTexture(block.collapsed and "Interface\\Buttons\\UI-PlusButton-Up"
+                or "Interface\\Buttons\\UI-MinusButton-Up")
+            b.icon:SetTexture(block.icon)
+            b.label:SetText(block.title)
+            b.extra:SetText(block.extra or "")
+            b:Show()
+            y = y + HEADER_HEIGHT + 4
+        else
+            nText = nText + 1
+            local fs = d.texts[nText]
+            if not fs then
+                fs = d.child:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+                fs:SetJustifyH("LEFT")
+                fs:SetJustifyV("TOP")
+                fs:SetSpacing(3)
+                d.texts[nText] = fs
+            end
+            if i > 1 and blocks[i - 1].entry then y = y + 4 end -- aire tras las filas
+            fs:ClearAllPoints()
+            fs:SetPoint("TOPLEFT", 0, -y)
+            fs:SetWidth(width)
+            fs:SetText(block.text)
+            fs:Show()
+            y = y + fs:GetStringHeight()
+        end
+    end
+    for i = nText + 1, #d.texts do d.texts[i]:Hide() end
+    for i = nHeader + 1, #d.headers do d.headers[i]:Hide() end
+    for i = nEntry + 1, #d.entries do d.entries[i]:Hide() end
+
+    -- La altura del contenido depende de los bloques, para que funcione el scroll.
+    d.child:SetHeight(y + 10)
+    d.scroll:SetVerticalScroll(keepScroll and scrollPos or 0)
+end
+
+---------------------------------------------------------------------------
+-- Lista (FauxScrollFrame: sólo existen NUM_ROWS filas; al hacer scroll
+-- cambiamos qué receta muestra cada una).
+---------------------------------------------------------------------------
+
+local function UpdateList()
+    local scroll = frame.scroll
+    FauxScrollFrame_Update(scroll, #state.list, NUM_ROWS, ROW_HEIGHT)
+    local offset = FauxScrollFrame_GetOffset(scroll)
+    local rank = ViewProfs()[state.prof] or 0
+
+    for i, row in ipairs(frame.rows) do
+        local itemID = state.list[offset + i]
+        if itemID then
+            local recipe = ns.Data.recipes[itemID]
+            row.itemID = itemID
+            row.icon:SetTexture(ns.GetRecipeIcon(itemID))
+            local known = ViewKnown(recipe)
+            row.icon:SetDesaturated(known)
+            local skill = ns.GetRecipeSkill(recipe)
+            if known then
+                -- Ya aprendida: nombre en gris y una marca verde en vez del nivel.
+                row.name:SetText("|cff808080" .. ns.GetRecipeShortName(itemID) .. "|r")
+                row.skill:SetText(READY_CHECK_ICON)
+            else
+                local color = ITEM_QUALITY_COLORS[recipe.quality]
+                row.name:SetText((color and color.hex or "") .. ns.GetRecipeShortName(itemID) .. "|r")
+                row.skill:SetText(skill)
+                row.skill:SetTextColor(rank >= skill and 0.25 or 1, rank >= skill and 1 or 0.25, 0.25)
+            end
+            -- Un icono por cada forma de conseguirla, alineados a la derecha.
+            local cats = GetCategories(recipe)
+            local n = 0
+            for _, cat in ipairs(CATEGORY_ORDER) do
+                if cats[cat] then
+                    n = n + 1
+                    local icon = row.catIcons[n]
+                    local bop = cat == "loot" and recipe.bop
+                    icon.tex:SetTexture(bop and BOP_ICON or CATEGORIES[cat].icon)
+                    icon.title = bop and L.CAT_BOP or CATEGORIES[cat].label
+                    icon.desc = bop and L.CAT_BOP_DESC or L["CAT_" .. cat:upper() .. "_DESC"]
+                    icon:Show()
+                end
+            end
+            for i = n + 1, #row.catIcons do row.catIcons[i]:Hide() end
+            -- Colocar los iconos visibles pegados al nivel (a la derecha) y
+            -- dejar que el nombre llegue hasta el primero.
+            for k = 1, n do
+                row.catIcons[k]:ClearAllPoints()
+                row.catIcons[k]:SetPoint("RIGHT", -36 - (n - k) * 16, 0)
+            end
+            row.name:SetPoint("RIGHT", -36 - n * 16 - 4, 0)
+            row.selected:SetShown(itemID == state.selected)
+            row:Show()
+        else
+            row:Hide()
+        end
+    end
+    if ns.GetSetting("showKnown") then
+        local known = 0
+        for _, key in ipairs(state.list) do
+            if ViewKnown(ns.Data.recipes[key]) then known = known + 1 end
+        end
+        frame.count:SetText(L.COUNT_KNOWN:format(#state.list, known))
+    else
+        frame.count:SetText(L.COUNT:format(#state.list))
+    end
+end
+
+local function Refresh()
+    if not frame then return end
+    RebuildList()
+    UpdateList()
+    UpdateDetail(true)
+end
+
+-- Para otros módulos (p. ej. Learn.lua al apuntar una fuente nueva).
+function ns.RefreshBrowser()
+    if frame and frame:IsShown() then Refresh() end
+end
+
+---------------------------------------------------------------------------
+-- Botones de profesión (uno por profesión del personaje)
+---------------------------------------------------------------------------
+-- Pestaña lateral (como las del libro de profesiones del juego): icono de
+-- 48 px con la "solapa" que sale del borde derecho de la ventana.
+local function CreateSideTab(parent, icon)
+    local b = CreateFrame("CheckButton", nil, parent)
+    b:SetSize(48, 48)
+    local bg = b:CreateTexture(nil, "BACKGROUND")
+    bg:SetTexture("Interface\\SpellBook\\SpellBook-SkillLineTab")
+    -- La textura está pensada para iconos de 32: la escalamos (x1.5).
+    bg:SetSize(96, 96)
+    bg:SetPoint("TOPLEFT", -5, 17)
+    b.iconTex = b:CreateTexture(nil, "ARTWORK")
+    b.iconTex:SetAllPoints()
+    if icon then b.iconTex:SetTexture(icon) end
+    b:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
+    b:SetCheckedTexture("Interface\\Buttons\\CheckButtonHilight")
+    b:GetCheckedTexture():SetBlendMode("ADD")
+    b:SetScript("OnLeave", function() tip:Hide() end)
+    return b
+end
+
+local OTHER_ICON = "Interface\\Icons\\INV_Misc_Book_09"
+
+local function UpdateProfessionButtons()
+    local profs = {}
+    for key in pairs(ViewProfs()) do profs[#profs + 1] = key end
+    -- Primero las profesiones principales y después las secundarias (cocina,
+    -- primeros auxilios, pesca); dentro de cada grupo, por nombre.
+    local SECONDARY = { cooking = true, firstaid = true, fishing = true }
+    table.sort(profs, function(a, b)
+        if (SECONDARY[a] or false) ~= (SECONDARY[b] or false) then return not SECONDARY[a] end
+        return ns.GetProfessionName(a) < ns.GetProfessionName(b)
+    end)
+
+    -- state.other: estás viendo una profesión que no tienes (elegida en la
+    -- pestaña de "otras profesiones").
+    if not state.other and not ViewProfs()[state.prof] then state.prof = profs[1] end
+
+    -- Pestañas con el icono de cada profesión, pegadas al borde derecho de la
+    -- ventana, como las del libro de hechizos / profesiones del juego.
+    for i, key in ipairs(profs) do
+        local b = frame.profButtons[i]
+        if not b then
+            b = CreateSideTab(frame)
+            b:SetPoint("TOPLEFT", frame, "TOPRIGHT", 0, -40 - (i - 1) * 64)
+            b:SetScript("OnClick", function(self)
+                state.prof = self.key
+                state.other = false
+                state.selected = nil
+                frame.SelectTab("recipes") -- por si estabas en opciones
+                UpdateProfessionButtons()
+                Refresh()
+            end)
+            b:SetScript("OnEnter", function(self)
+                tip:SetOwner(self, "ANCHOR_RIGHT")
+                tip:SetText(ns.GetProfessionName(self.key))
+                tip:AddLine(tostring(ViewProfs()[self.key] or 0), 1, 1, 1)
+                tip:Show()
+            end)
+            frame.profButtons[i] = b
+        end
+        b.key = key
+        b.iconTex:SetTexture(ns.GetProfessionIcon(key))
+        -- La activa queda iluminada (ninguna si estás en opciones).
+        b:SetChecked(not state.other and key == state.prof and not frame.optionsPage:IsShown())
+        b:Show()
+    end
+    for i = #profs + 1, #frame.profButtons do frame.profButtons[i]:Hide() end
+
+    -- Pestaña de otras profesiones: con el icono de la que estás viendo, o
+    -- el del libro si no ves ninguna. Oculta si ya tienes todas.
+    local other = frame.otherTab
+    local anyOther = false
+    for key in pairs(ns.PROFESSIONS) do
+        if not ViewProfs()[key] then anyOther = true end
+    end
+    other:SetShown(anyOther)
+    other.iconTex:SetTexture(state.other and ns.GetProfessionIcon(state.prof) or OTHER_ICON)
+    other:SetChecked(state.other and not frame.optionsPage:IsShown())
+
+    -- Título arriba a la izquierda: profesión activa y tu nivel.
+    if state.prof and state.other then
+        frame.profTitle:SetText(("|T%s:20:20|t %s |cff999999(%s)|r"):format(
+            ns.GetProfessionIcon(state.prof), ns.GetProfessionName(state.prof), L.NOT_LEARNED))
+    elseif state.prof then
+        frame.profTitle:SetText(("|T%s:20:20|t %s |cffffffff(%d)|r"):format(
+            ns.GetProfessionIcon(state.prof), ns.GetProfessionName(state.prof),
+            ViewProfs()[state.prof] or 0))
+    else
+        frame.profTitle:SetText("")
+    end
+
+    frame.empty:SetShown(#profs == 0 and not state.other)
+end
+
+---------------------------------------------------------------------------
+-- Creación de la ventana
+---------------------------------------------------------------------------
+local function CreateRow(parent, index)
+    local row = CreateFrame("Button", nil, parent)
+    row:SetSize(LIST_WIDTH - 30, ROW_HEIGHT)
+    row:SetPoint("TOPLEFT", parent.scroll, "TOPLEFT", 0, -(index - 1) * ROW_HEIGHT)
+
+    row.icon = row:CreateTexture(nil, "ARTWORK")
+    row.icon:SetSize(ROW_HEIGHT - 2, ROW_HEIGHT - 2)
+    row.icon:SetPoint("LEFT", 2, 0)
+
+    row.name = row:CreateFontString(nil, "ARTWORK", "GameFontHighlightLeft")
+    row.name:SetPoint("LEFT", row.icon, "RIGHT", 6, 0)
+    row.name:SetPoint("RIGHT", -136, 0)
+    row.name:SetWordWrap(false)
+
+    row.skill = row:CreateFontString(nil, "ARTWORK", "GameFontHighlightRight")
+    row.skill:SetPoint("RIGHT", -4, 0)
+
+    -- Iconos de categoría (uno por categoría), de derecha a izquierda delante del nivel.
+    row.catIcons = {}
+    -- Son marcos pequeños (no sólo texturas) para poder reaccionar al ratón y
+    -- mostrar qué significa cada icono.
+    for i = 1, MAX_ROW_ICONS do
+        local icon = CreateFrame("Frame", nil, row)
+        icon:SetSize(14, 14)
+        icon:SetPoint("RIGHT", -36 - (MAX_ROW_ICONS - i) * 16, 0)
+        icon.tex = icon:CreateTexture(nil, "ARTWORK")
+        icon.tex:SetAllPoints()
+        icon:EnableMouse(true)
+        icon:SetScript("OnEnter", function(self)
+            tip:SetOwner(self, "ANCHOR_TOP")
+            tip:SetText(self.title or "")
+            if self.desc then tip:AddLine(self.desc, 1, 1, 1, true) end
+            tip:Show()
+        end)
+        icon:SetScript("OnLeave", function() tip:Hide() end)
+        -- Clic en el icono = clic en la fila (seleccionar receta).
+        icon:SetScript("OnMouseUp", function(_, button)
+            if button == "LeftButton" then row:Click() end
+        end)
+        row.catIcons[i] = icon
+    end
+
+    row.selected = row:CreateTexture(nil, "BACKGROUND")
+    row.selected:SetAllPoints()
+    row.selected:SetColorTexture(0.2, 0.6, 1, 0.25)
+
+    row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
+
+    row:SetScript("OnClick", function(self)
+        -- Mayúsculas + clic: enlazar la receta en el chat.
+        if IsModifiedClick("CHATLINK") then
+            local link
+            if ns.IsTrainerOnly(self.itemID) then
+                link = GetSpellLink and GetSpellLink(-self.itemID)
+            else
+                link = select(2, GetItemInfo(self.itemID))
+            end
+            if link then ChatEdit_InsertLink(link) end
+            return
+        end
+        state.selected = self.itemID
+        state.worldShown = WORLD_PAGE
+        UpdateList()
+        UpdateDetail()
+    end)
+    -- Al pasar el ratón, el tooltip normal del objeto (que ya incluye
+    -- nuestras líneas de "se consigue en"). Con la opción "rowTooltipShift"
+    -- sólo aparece mientras mantienes Mayúsculas.
+    local function ShowRowTooltip(self)
+        -- El tooltip va FUERA de la ventana, para no tapar el detalle: a la
+        -- izquierda, o a la derecha si la ventana está pegada al borde izquierdo.
+        GameTooltip:SetOwner(self, "ANCHOR_NONE")
+        GameTooltip:ClearAllPoints()
+        if (frame:GetLeft() or 0) > 350 then
+            GameTooltip:SetPoint("TOPRIGHT", frame, "TOPLEFT", -4, 0)
+        else
+            GameTooltip:SetPoint("TOPLEFT", frame, "TOPRIGHT", 4, 0)
+        end
+        if ns.IsTrainerOnly(self.itemID) then
+            GameTooltip:SetSpellByID(-self.itemID)
+        else
+            GameTooltip:SetItemByID(self.itemID)
+        end
+        GameTooltip:Show()
+    end
+
+    row:SetScript("OnEnter", function(self)
+        if not ns.GetSetting("rowTooltipShift") then
+            ShowRowTooltip(self)
+            return
+        end
+        -- Mientras el ratón esté encima, mirar en cada fotograma si se pulsa
+        -- o suelta Mayúsculas para mostrar u ocultar el tooltip.
+        local shown = false
+        self:SetScript("OnUpdate", function()
+            local shift = IsShiftKeyDown()
+            if shift and not shown then
+                ShowRowTooltip(self)
+                shown = true
+            elseif not shift and shown then
+                GameTooltip:Hide()
+                shown = false
+            end
+        end)
+    end)
+    row:SetScript("OnLeave", function(self)
+        self:SetScript("OnUpdate", nil)
+        GameTooltip:Hide()
+    end)
+    return row
+end
+
+local function CreateBrowser()
+    local f = CreateFrame("Frame", "RecipeFinderFrame", UIParent, "BasicFrameTemplateWithInset")
+    f:SetSize(WIDTH, HEIGHT)
+    f:SetPoint("CENTER")
+    f:SetFrameStrata("HIGH")
+    f:SetMovable(true)
+    f:EnableMouse(true)
+    f:RegisterForDrag("LeftButton")
+    f:SetScript("OnDragStart", f.StartMoving)
+    f:SetScript("OnDragStop", f.StopMovingOrSizing)
+    f:Hide()
+    -- Que se cierre con Escape.
+    tinsert(UISpecialFrames, "RecipeFinderFrame")
+
+    -- Título: "RecipeFinder - Personaje [v]". Es un botón: al pulsarlo sale
+    -- la lista de tus personajes guardados para ver la lista de otro.
+    local title = CreateFrame("Button", nil, f)
+    title:SetHeight(20)
+    title:SetPoint("TOP", 0, -2)
+    title.text = title:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    title.text:SetPoint("LEFT")
+    title.arrow = title:CreateTexture(nil, "ARTWORK")
+    title.arrow:SetSize(16, 16)
+    title.arrow:SetPoint("LEFT", title.text, "RIGHT", 2, -1)
+    title.arrow:SetTexture("Interface\\Buttons\\Arrow-Down-Up")
+    title:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
+
+    local function CharLabel(info)
+        local color = info.class and RAID_CLASS_COLORS and RAID_CLASS_COLORS[info.class]
+        local label = ("|c%s%s|r"):format(color and color.colorStr or "ffffffff", info.name or "?")
+        if info.realm ~= GetRealmName() then label = label .. " |cff999999- " .. info.realm .. "|r" end
+        return label
+    end
+    local function UpdateTitle()
+        local key = ViewChar()
+        local name, realm = ns.SplitCharKey(key)
+        local char = key and RecipeFinderDB.chars[key]
+        title.text:SetText(ADDON_NAME .. " - " .. CharLabel({ name = name or "?", realm = realm or GetRealmName(),
+            class = char and char.class }))
+        title:SetWidth(title.text:GetStringWidth() + 18)
+    end
+    f.UpdateTitle = UpdateTitle
+
+    local charMenu = CreateFrame("Frame", nil, title, "BackdropTemplate")
+    charMenu:SetPoint("TOP", title, "BOTTOM", 0, -2)
+    charMenu:SetFrameStrata("DIALOG")
+    charMenu:SetBackdrop({
+        bgFile = "Interface\\Buttons\\WHITE8X8",
+        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+        tile = true, tileSize = 16, edgeSize = 16,
+        insets = { left = 4, right = 4, top = 4, bottom = 4 },
+    })
+    charMenu:SetBackdropColor(0, 0, 0, 1)
+    charMenu:SetBackdropBorderColor(0.6, 0.6, 0.6, 1)
+    charMenu:EnableMouse(true)
+    charMenu:Hide()
+    charMenu.entries = {}
+
+    -- Una fila por personaje: nombre (color de clase) y los iconos de sus
+    -- profesiones a la derecha. El que estás viendo, marcado.
+    local function FillCharMenu()
+        local chars = ns.GetSavedChars()
+        for i, info in ipairs(chars) do
+            local e = charMenu.entries[i]
+            if not e then
+                e = CreateFrame("Button", nil, charMenu)
+                e:SetHeight(22)
+                e:SetPoint("TOPLEFT", 8, -8 - (i - 1) * 22)
+                e:SetPoint("RIGHT", charMenu, "RIGHT", -8, 0)
+                e:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
+                e.check = e:CreateTexture(nil, "ARTWORK")
+                e.check:SetSize(14, 14)
+                e.check:SetPoint("LEFT", 2, 0)
+                e.check:SetTexture("Interface\\Buttons\\UI-CheckBox-Check")
+                e.text = e:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+                e.text:SetPoint("LEFT", e.check, "RIGHT", 4, 0)
+                e.profs = e:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+                e.profs:SetPoint("RIGHT", -2, 0)
+                e:SetScript("OnClick", function(self)
+                    state.char = self.key ~= ns.charKey and self.key or nil
+                    state.other = false
+                    state.prof = nil -- la primera profesión de ese personaje
+                    state.selected = nil
+                    charMenu:Hide()
+                    f.SelectTab("recipes")
+                    UpdateTitle()
+                    UpdateProfessionButtons()
+                    Refresh()
+                end)
+                charMenu.entries[i] = e
+            end
+            e.key = info.key
+            e.check:SetShown(info.key == ViewChar())
+            e.text:SetText(CharLabel(info))
+            local icons = {}
+            for prof in pairs(ns.GetCharProfessions(info.key)) do
+                icons[#icons + 1] = ("|T%s:16:16|t"):format(ns.GetProfessionIcon(prof))
+            end
+            table.sort(icons)
+            e.profs:SetText(table.concat(icons, " "))
+            e:Show()
+        end
+        for i = #chars + 1, #charMenu.entries do charMenu.entries[i]:Hide() end
+        charMenu:SetSize(260, 16 + #chars * 22)
+    end
+
+    title:SetScript("OnClick", function()
+        if charMenu:IsShown() then
+            charMenu:Hide()
+        else
+            FillCharMenu()
+            charMenu:Show()
+        end
+    end)
+    title:SetScript("OnEnter", function(self)
+        if charMenu:IsShown() then return end
+        tip:SetOwner(self, "ANCHOR_TOP")
+        tip:SetText(L.VIEW_CHARACTER)
+        tip:AddLine(L.VIEW_CHARACTER_DESC, 1, 1, 1, true)
+        tip:Show()
+    end)
+    title:SetScript("OnLeave", function() tip:Hide() end)
+    f:HookScript("OnHide", function() charMenu:Hide() end)
+
+    -- Dos "páginas" que ocupan toda la ventana; las pestañas muestran una u otra.
+    local page = CreateFrame("Frame", nil, f)
+    page:SetAllPoints()
+    f.recipesPage = page
+
+    f.optionsPage = CreateFrame("Frame", nil, f)
+    f.optionsPage:SetPoint("TOPLEFT", 14, -36)
+    f.optionsPage:SetPoint("BOTTOMRIGHT", -14, 14)
+    f.optionsPage:Hide()
+    ns.BuildOptions(f.optionsPage) -- Modules/Options.lua
+
+    f.profButtons = {}
+    f.profTitle = page:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    f.profTitle:SetPoint("TOPLEFT", 20, -36)
+
+    f.empty = page:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    f.empty:SetPoint("CENTER")
+    f.empty:SetText(L.NO_PROFESSIONS)
+
+    -- Buscador
+    local search = CreateFrame("EditBox", nil, page, "InputBoxTemplate")
+    search:SetSize(200, 20)
+    search:SetPoint("TOPLEFT", 22, -64)
+    search:SetAutoFocus(false)
+    search:SetScript("OnTextChanged", function(self)
+        state.search = strtrim(self:GetText()):lower()
+        Refresh()
+    end)
+    search:SetScript("OnEscapePressed", search.ClearFocus)
+    -- Texto de ayuda dentro del buscador ("Buscar"), visible sólo cuando
+    -- está vacío y no estás escribiendo en él.
+    local placeholder = search:CreateFontString(nil, "OVERLAY", "GameFontDisable")
+    placeholder:SetPoint("LEFT", 2, 0)
+    placeholder:SetText(L.SEARCH)
+    local function UpdatePlaceholder(self)
+        placeholder:SetShown(self:GetText() == "" and not self:HasFocus())
+    end
+    search:HookScript("OnTextChanged", UpdatePlaceholder)
+    search:HookScript("OnEditFocusGained", UpdatePlaceholder)
+    search:HookScript("OnEditFocusLost", UpdatePlaceholder)
+
+    -- Desplegable de filtros: un botón "Filtros (4/4)" que abre un pequeño
+    -- panel con una casilla (y su icono) por categoría.
+    local filterButton = CreateFrame("Button", nil, page, "UIPanelButtonTemplate")
+    filterButton:SetSize(110, 22)
+    filterButton:SetPoint("LEFT", search, "RIGHT", 16, 0)
+
+    local menu = CreateFrame("Frame", nil, filterButton, "BackdropTemplate")
+    menu:SetPoint("TOPLEFT", filterButton, "BOTTOMLEFT", 0, -2)
+    menu:SetSize(200, 16 + #CATEGORY_ORDER * 24)
+    menu:SetFrameStrata("DIALOG")
+    menu:SetBackdrop({
+        bgFile = "Interface\\Buttons\\WHITE8X8", -- textura lisa, la teñimos de negro
+        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+        tile = true, tileSize = 16, edgeSize = 16,
+        insets = { left = 4, right = 4, top = 4, bottom = 4 },
+    })
+    menu:SetBackdropColor(0, 0, 0, 1) -- negro opaco
+    menu:SetBackdropBorderColor(0.6, 0.6, 0.6, 1)
+    menu:Hide()
+    -- Que el panel capture el ratón: así los clics no atraviesan hasta la
+    -- lista que hay debajo.
+    menu:EnableMouse(true)
+    menu:EnableMouseWheel(true)
+    menu:SetScript("OnMouseWheel", function() end)
+
+    local function UpdateFilterButton()
+        local on = 0
+        for _, cat in ipairs(CATEGORY_ORDER) do
+            if state.filters[cat] then on = on + 1 end
+        end
+        filterButton:SetText(L.FILTERS:format(on, #CATEGORY_ORDER))
+    end
+
+    for i, cat in ipairs(CATEGORY_ORDER) do
+        local cb = CreateFrame("CheckButton", nil, menu, "UICheckButtonTemplate")
+        cb:SetSize(24, 24)
+        cb:SetPoint("TOPLEFT", 8, -8 - (i - 1) * 24)
+        cb:SetChecked(state.filters[cat])
+        cb:SetScript("OnClick", function(self)
+            state.filters[cat] = self:GetChecked() and true or false
+            UpdateFilterButton()
+            Refresh()
+        end)
+        -- Botón que cubre icono + nombre: al hacer clic marca/desmarca la casilla.
+        local labelButton = CreateFrame("Button", nil, menu)
+        labelButton:SetPoint("LEFT", cb, "RIGHT", 0, 0)
+        labelButton:SetPoint("RIGHT", menu, "RIGHT", -8, 0)
+        labelButton:SetHeight(20)
+        labelButton:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
+        labelButton:SetScript("OnClick", function() cb:Click() end)
+
+        local icon = labelButton:CreateTexture(nil, "ARTWORK")
+        icon:SetSize(16, 16)
+        icon:SetPoint("LEFT", 2, 0)
+        icon:SetTexture(CATEGORIES[cat].icon)
+        local label = labelButton:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        label:SetPoint("LEFT", icon, "RIGHT", 6, 0)
+        label:SetText(CATEGORIES[cat].label)
+    end
+
+    -- Casilla "Mostrar ya aprendidas", a la vista encima del botón de filtros
+    -- (se guarda en las opciones).
+    local knownCb = CreateFrame("CheckButton", nil, page, "UICheckButtonTemplate")
+    knownCb:SetSize(26, 26)
+    knownCb:SetPoint("BOTTOMLEFT", filterButton, "TOPLEFT", -4, 2)
+    knownCb:SetChecked(ns.GetSetting("showKnown"))
+    knownCb:SetScript("OnClick", function(self)
+        ns.SetSetting("showKnown", self:GetChecked() and true or false)
+        Refresh()
+    end)
+    local knownIcon = knownCb:CreateTexture(nil, "ARTWORK")
+    knownIcon:SetSize(16, 16)
+    knownIcon:SetPoint("LEFT", knownCb, "RIGHT", 2, 0)
+    knownIcon:SetTexture("Interface\\RaidFrame\\ReadyCheck-Ready")
+    local knownText = knownCb:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    knownText:SetPoint("LEFT", knownIcon, "RIGHT", 4, 0)
+    knownText:SetText(L.SHOW_KNOWN)
+    -- Que también se pueda pulsar en el texto.
+    knownCb:SetHitRectInsets(0, -(20 + knownText:GetStringWidth() + 4), 0, 0)
+
+    filterButton:SetScript("OnClick", function() menu:SetShown(not menu:IsShown()) end)
+    page:HookScript("OnHide", function() menu:Hide() end)
+    UpdateFilterButton()
+
+    -- Páginas: "recipes" (lista y detalle) u "options". Se cambia con las
+    -- pestañas laterales: una profesión -> recetas; la tuerca -> opciones.
+    local function SelectTab(name)
+        f.recipesPage:SetShown(name == "recipes")
+        f.optionsPage:SetShown(name == "options")
+        if f.gear then f.gear:SetChecked(name == "options") end
+        for _, b in ipairs(f.profButtons) do
+            b:SetChecked(name == "recipes" and not state.other and b.key == state.prof)
+        end
+        if f.otherTab then f.otherTab:SetChecked(name == "recipes" and state.other) end
+    end
+    f.SelectTab = SelectTab
+    SelectTab("recipes")
+
+    f.count = page:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    -- Debajo de la lista, para que no se pise con los filtros.
+    f.count:SetPoint("BOTTOMLEFT", 20, 14)
+
+    -- Marcos de los dos paneles: fondo oscuro y borde fino.
+    local function CreatePanel(x)
+        local p = CreateFrame("Frame", nil, page, "BackdropTemplate")
+        p:SetPoint("TOPLEFT", x, PANEL_TOP)
+        p:SetSize(PANEL_WIDTH, PANEL_HEIGHT)
+        p:SetBackdrop({
+            bgFile = "Interface\\Buttons\\WHITE8X8",
+            edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+            edgeSize = 12,
+            insets = { left = 3, right = 3, top = 3, bottom = 3 },
+        })
+        p:SetBackdropColor(0, 0, 0, 0.35)
+        p:SetBackdropBorderColor(0.5, 0.5, 0.5, 1)
+        p:SetFrameLevel(page:GetFrameLevel()) -- por debajo de filas y texto
+        return p
+    end
+    local listPanel = CreatePanel(PANEL_X)
+
+    -- Casilla "Puedo aprenderla ya", debajo de la lista a la derecha (el
+    -- texto pegado al borde derecho del panel y la casilla delante).
+    local learnText = page:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    learnText:SetPoint("TOPRIGHT", listPanel, "BOTTOMRIGHT", -6, -8)
+    learnText:SetText(L.LEARNABLE_ONLY)
+    local learnCb = CreateFrame("CheckButton", nil, page, "UICheckButtonTemplate")
+    learnCb:SetSize(24, 24)
+    learnCb:SetPoint("RIGHT", learnText, "LEFT", -2, 0)
+    learnCb:SetChecked(ns.GetSetting("learnableOnly"))
+    -- Que también se pueda pulsar en el texto.
+    learnCb:SetHitRectInsets(0, -(learnText:GetStringWidth() + 2), 0, 0)
+    learnCb:SetScript("OnClick", function(self)
+        ns.SetSetting("learnableOnly", self:GetChecked() and true or false)
+        Refresh()
+    end)
+    learnCb:SetScript("OnEnter", function(self)
+        tip:SetOwner(self, "ANCHOR_TOP")
+        tip:SetText(L.LEARNABLE_ONLY)
+        tip:AddLine(L.LEARNABLE_ONLY_DESC, 1, 1, 1, true)
+        tip:Show()
+    end)
+    learnCb:SetScript("OnLeave", function() tip:Hide() end)
+    local detailPanel = CreatePanel(RIGHT_X)
+
+    -- Lista
+    local scroll = CreateFrame("ScrollFrame", "RecipeFinderListScroll", page, "FauxScrollFrameTemplate")
+    scroll:SetPoint("TOPLEFT", listPanel, "TOPLEFT", 6, -6 - COLUMNS_HEIGHT)
+    scroll:SetSize(CONTENT_WIDTH, NUM_ROWS * ROW_HEIGHT)
+
+    -- Cabecera de columnas, alineada con lo que hay en cada fila: el nombre
+    -- tras el icono, las fuentes pegadas al nivel y el nivel a la derecha.
+    -- Cada título es un botón: clic = ordenar por esa columna; otro clic en
+    -- la misma invierte el orden. La activa va en blanco con una flecha.
+    local columns = {}
+    local function UpdateColumns()
+        local sortBy = ns.GetSetting("sortBy") or "level"
+        local asc = ns.GetSetting("sortAsc") ~= false
+        for key, b in pairs(columns) do
+            local active = key == sortBy
+            if active then b.text:SetTextColor(1, 1, 1) else b.text:SetTextColor(1, 0.82, 0) end
+            b.arrow:SetShown(active)
+            -- La textura apunta hacia abajo: se da la vuelta para ascendente.
+            if asc then b.arrow:SetTexCoord(0, 0.5625, 1, 0) else b.arrow:SetTexCoord(0, 0.5625, 0, 1) end
+        end
+    end
+    local function Column(key, text, alignRight, x)
+        local b = CreateFrame("Button", nil, listPanel)
+        b:SetHeight(14)
+        b.text = b:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+        b.text:SetText(text)
+        b.arrow = b:CreateTexture(nil, "OVERLAY")
+        b.arrow:SetSize(9, 8)
+        b.arrow:SetTexture("Interface\Buttons\UI-SortArrow")
+        if alignRight then
+            b:SetPoint("BOTTOMRIGHT", scroll, "TOPLEFT", x, 3)
+            b.text:SetPoint("RIGHT")
+            b.arrow:SetPoint("RIGHT", b.text, "LEFT", -2, 0)
+        else
+            b:SetPoint("BOTTOMLEFT", scroll, "TOPLEFT", x, 3)
+            b.text:SetPoint("LEFT")
+            b.arrow:SetPoint("LEFT", b.text, "RIGHT", 2, 0)
+        end
+        b:SetWidth(b.text:GetStringWidth() + 12)
+        b:SetHighlightTexture("Interface\QuestFrame\UI-QuestTitleHighlight", "ADD")
+        b:SetScript("OnClick", function()
+            if (ns.GetSetting("sortBy") or "level") == key then
+                ns.SetSetting("sortAsc", not (ns.GetSetting("sortAsc") ~= false))
+            else
+                ns.SetSetting("sortBy", key)
+                ns.SetSetting("sortAsc", true)
+            end
+            UpdateColumns()
+            Refresh()
+        end)
+        b:SetScript("OnEnter", function(self)
+            tip:SetOwner(self, "ANCHOR_TOP")
+            tip:SetText(L.SORT_BY:format(text))
+            tip:Show()
+        end)
+        b:SetScript("OnLeave", function() tip:Hide() end)
+        columns[key] = b
+    end
+    Column("name", L.COL_NAME, false, ROW_HEIGHT + 6)
+    Column("source", L.COL_SOURCE, true, CONTENT_WIDTH - 36)
+    Column("level", L.COL_LEVEL, true, CONTENT_WIDTH - 4)
+    UpdateColumns()
+    local colLine = listPanel:CreateTexture(nil, "ARTWORK")
+    colLine:SetColorTexture(0.5, 0.5, 0.5, 0.5)
+    colLine:SetHeight(1)
+    colLine:SetPoint("BOTTOMLEFT", scroll, "TOPLEFT", 0, 1)
+    colLine:SetWidth(CONTENT_WIDTH)
+    scroll:SetScript("OnVerticalScroll", function(self, offset)
+        FauxScrollFrame_OnVerticalScroll(self, offset, ROW_HEIGHT, UpdateList)
+    end)
+    f.scroll = scroll
+    page.scroll = scroll
+    f.rows = {}
+    for i = 1, NUM_ROWS do f.rows[i] = CreateRow(page, i) end
+
+    -- Detalle (con su propio scroll por si hay muchas fuentes)
+    local d = {}
+    d.icon = page:CreateTexture(nil, "ARTWORK")
+    d.icon:SetSize(36, 36)
+    d.icon:SetPoint("BOTTOMLEFT", detailPanel, "TOPLEFT", 2, 6)
+    d.title = page:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    d.title:SetPoint("LEFT", d.icon, "RIGHT", 8, 0)
+    d.title:SetPoint("RIGHT", page, "RIGHT", -20, 0)
+    d.title:SetJustifyH("LEFT")
+
+    -- Zona invisible sobre el icono y el nombre: al pasar el ratón muestra
+    -- qué hace la receta. Encantamientos (no fabrican objeto) y recetas de
+    -- instructor -> tooltip del hechizo ("Encanta un arma para..."); el
+    -- resto -> tooltip del objeto de receta, que incluye lo que fabrica.
+    -- Mayúsculas + clic la enlaza en el chat, igual que en la lista.
+    local hover = CreateFrame("Button", nil, page)
+    hover:SetPoint("TOPLEFT", d.icon, "TOPLEFT")
+    hover:SetPoint("BOTTOMRIGHT", d.icon, "BOTTOMRIGHT", PANEL_WIDTH - 40, 0)
+    hover:SetScript("OnEnter", function(self)
+        local itemID = state.selected
+        local recipe = itemID and ns.Data.recipes[itemID]
+        if not recipe then return end
+        GameTooltip:SetOwner(self, "ANCHOR_TOP") -- encima, para no tapar el detalle
+        -- product = 0: no fabrica objeto (los encantamientos de equipo).
+        if not ns.IsTrainerOnly(itemID) and (recipe.spell or 0) == 0 then
+            GameTooltip:SetItemByID(itemID) -- receta vista por ti, sin hechizo conocido
+        elseif ns.IsTrainerOnly(itemID) or (recipe.product or 0) == 0 then
+            GameTooltip:SetSpellByID(recipe.spell)
+        else
+            GameTooltip:SetItemByID(itemID)
+        end
+        GameTooltip:Show()
+    end)
+    hover:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    hover:SetScript("OnClick", function()
+        local itemID = state.selected
+        if not (itemID and IsModifiedClick("CHATLINK")) then return end
+        local link
+        if ns.IsTrainerOnly(itemID) then
+            link = GetSpellLink and GetSpellLink(-itemID)
+        else
+            link = select(2, GetItemInfo(itemID))
+        end
+        if link then ChatEdit_InsertLink(link) end
+    end)
+
+    d.scroll = CreateFrame("ScrollFrame", "RecipeFinderDetailScroll", page, "UIPanelScrollFrameTemplate")
+    d.scroll:SetPoint("TOPLEFT", detailPanel, "TOPLEFT", 8, -8)
+    d.scroll:SetPoint("BOTTOMRIGHT", detailPanel, "BOTTOMRIGHT", -28, 6)
+    d.child = CreateFrame("Frame", nil, d.scroll)
+    d.child:SetSize(PANEL_WIDTH - 8 - 28, 10)
+    d.scroll:SetScrollChild(d.child)
+    d.texts, d.headers, d.entries = {}, {}, {} -- se crean al maquetar (ver UpdateDetail)
+    -- Activar los enlaces del texto y reaccionar al clic / al pasar el ratón.
+    d.child:SetHyperlinksEnabled(true)
+    d.child:SetScript("OnHyperlinkClick", function(_, link)
+        local kind, id = link:match("^rfinder:(%a+):(%d+)")
+        if kind == "npc" or kind == "obj" then
+            ns.ShowPlaceOnMap(kind, tonumber(id))
+        elseif link == "rfinder:more" then
+            state.worldShown = state.worldShown + WORLD_PAGE
+            UpdateDetail(true) -- sin volver arriba del todo
+        end
+    end)
+    d.child:SetScript("OnHyperlinkEnter", function(self, link)
+        if not link:match("^rfinder:npc:") and not link:match("^rfinder:obj:") then return end
+        tip:SetOwner(self, "ANCHOR_CURSOR")
+        tip:SetText(L.CLICK_FOR_MAP)
+        tip:Show()
+    end)
+    d.child:SetScript("OnHyperlinkLeave", function() tip:Hide() end)
+    f.detail = d
+
+    -- Los nombres de los objetos llegan del servidor poco a poco; cuando
+    -- llegan, redibujamos (agrupando varios avisos en uno).
+    local pending = false
+    f:RegisterEvent("GET_ITEM_INFO_RECEIVED")
+    f:SetScript("OnEvent", function()
+        if pending or not f:IsShown() then return end
+        pending = true
+        C_Timer.After(0.3, function()
+            pending = false
+            Refresh()
+        end)
+    end)
+
+    -- Pestaña de opciones (tuerca), abajo del todo en el lateral derecho.
+    f.gear = CreateSideTab(f, "Interface\\Icons\\INV_Misc_Gear_01")
+    f.gear:SetPoint("BOTTOMLEFT", f, "BOTTOMRIGHT", 0, 16)
+    f.gear:SetScript("OnClick", function()
+        SelectTab(f.optionsPage:IsShown() and "recipes" or "options")
+    end)
+    f.gear:SetScript("OnEnter", function(self)
+        tip:SetOwner(self, "ANCHOR_RIGHT")
+        tip:SetText(L.OPTIONS)
+        tip:Show()
+    end)
+
+    -- Pestaña de otras profesiones (las que no tienes), encima de la tuerca.
+    -- Al pulsarla sale un desplegable para elegir cuál ver.
+    f.otherTab = CreateSideTab(f, OTHER_ICON)
+    f.otherTab:SetPoint("BOTTOMLEFT", f.gear, "TOPLEFT", 0, 16)
+    local otherMenu = CreateFrame("Frame", nil, f.otherTab, "BackdropTemplate")
+    otherMenu:SetPoint("BOTTOMLEFT", f.otherTab, "BOTTOMRIGHT", 10, 0)
+    otherMenu:SetFrameStrata("DIALOG")
+    otherMenu:SetBackdrop({
+        bgFile = "Interface\\Buttons\\WHITE8X8",
+        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+        tile = true, tileSize = 16, edgeSize = 16,
+        insets = { left = 4, right = 4, top = 4, bottom = 4 },
+    })
+    otherMenu:SetBackdropColor(0, 0, 0, 1)
+    otherMenu:SetBackdropBorderColor(0.6, 0.6, 0.6, 1)
+    otherMenu:EnableMouse(true)
+    otherMenu:Hide()
+    local otherTitle = otherMenu:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    otherTitle:SetPoint("TOPLEFT", 10, -8)
+    otherTitle:SetText(L.OTHER_PROFESSIONS)
+    otherMenu.entries = {}
+
+    -- Rellena el desplegable con las profesiones que no tienes, por nombre.
+    local function FillOtherMenu()
+        local keys = {}
+        for key in pairs(ns.PROFESSIONS) do
+            if not ViewProfs()[key] then keys[#keys + 1] = key end
+        end
+        table.sort(keys, function(a, b) return ns.GetProfessionName(a) < ns.GetProfessionName(b) end)
+        for i, key in ipairs(keys) do
+            local e = otherMenu.entries[i]
+            if not e then
+                e = CreateFrame("Button", nil, otherMenu)
+                e:SetHeight(22)
+                e:SetPoint("TOPLEFT", 8, -24 - (i - 1) * 22)
+                e:SetPoint("RIGHT", otherMenu, "RIGHT", -8, 0)
+                e:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
+                e.icon = e:CreateTexture(nil, "ARTWORK")
+                e.icon:SetSize(18, 18)
+                e.icon:SetPoint("LEFT", 2, 0)
+                e.text = e:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+                e.text:SetPoint("LEFT", e.icon, "RIGHT", 6, 0)
+                e:SetScript("OnClick", function(self)
+                    state.prof = self.key
+                    state.other = true
+                    state.selected = nil
+                    otherMenu:Hide()
+                    SelectTab("recipes")
+                    UpdateProfessionButtons()
+                    Refresh()
+                end)
+                otherMenu.entries[i] = e
+            end
+            e.key = key
+            e.icon:SetTexture(ns.GetProfessionIcon(key))
+            local active = state.other and state.prof == key
+            e.text:SetText((active and "|cffffd100" or "") .. ns.GetProfessionName(key) .. (active and "|r" or ""))
+            e:Show()
+        end
+        for i = #keys + 1, #otherMenu.entries do otherMenu.entries[i]:Hide() end
+        otherMenu:SetSize(180, 32 + #keys * 22)
+    end
+
+    f.otherTab:SetScript("OnClick", function(self)
+        -- El clic no cambia la iluminación: la decide la profesión que ves.
+        self:SetChecked(state.other and not f.optionsPage:IsShown())
+        if otherMenu:IsShown() then
+            otherMenu:Hide()
+        else
+            FillOtherMenu()
+            otherMenu:Show()
+        end
+    end)
+    f.otherTab:SetScript("OnEnter", function(self)
+        if otherMenu:IsShown() then return end
+        tip:SetOwner(self, "ANCHOR_RIGHT")
+        tip:SetText(L.OTHER_PROFESSIONS)
+        tip:AddLine(L.OTHER_PROFESSIONS_DESC, 1, 1, 1, true)
+        tip:Show()
+    end)
+    f:HookScript("OnHide", function() otherMenu:Hide() end)
+
+    f:SetScript("OnShow", function()
+        ns.ScanProfessions()
+        if state.char and not RecipeFinderDB.chars[state.char] then state.char = nil end
+        UpdateTitle()
+        UpdateProfessionButtons()
+        Refresh()
+    end)
+    return f
+end
+
+function ns.ToggleBrowser()
+    frame = frame or CreateBrowser()
+    frame:SetShown(not frame:IsShown())
+end
+
+-- Abre la ventana directamente en la pestaña de opciones.
+function ns.OpenOptions()
+    frame = frame or CreateBrowser()
+    frame:Show()
+    frame.SelectTab("options")
+end
+
+-- Al cambiar la opción de facción, rehacer la lista si la ventana existe.
+ns.OnSettingChanged("otherFaction", function() Refresh() end)

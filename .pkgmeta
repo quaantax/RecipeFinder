@@ -1,0 +1,6 @@
+package-as: RecipeFinder
+
+ignore:
+  - tools
+  - README.md
+  - .editorconfig

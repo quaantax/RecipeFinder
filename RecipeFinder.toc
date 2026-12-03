@@ -1,0 +1,34 @@
+## Interface: 16001
+## Title: RecipeFinder
+## Notes: Lists the profession recipes you are missing and where to get them.
+## Notes-esES: Lista las recetas que te faltan de tus profesiones y quién las suelta.
+## Notes-esMX: Lista las recetas que te faltan de tus profesiones y quién las suelta.
+## Author: Jordi
+## Version: @project-version@
+## SavedVariables: RecipeFinderDB
+## IconTexture: Interface\Icons\INV_Scroll_03
+
+Locales\enUS.lua
+Locales\esES.lua
+
+Core.lua
+
+Data\Recipes.lua
+Data\WorldDrops.lua
+Data\Questie.lua
+Data\Locale_deDE.lua
+Data\Locale_esES.lua
+Data\Locale_frFR.lua
+Data\Locale_koKR.lua
+Data\Locale_ruRU.lua
+Data\Locale_zhCN.lua
+Data\Locale_zhTW.lua
+
+Modules\Location.lua
+Modules\Tooltip.lua
+Modules\Nameplates.lua
+Modules\Options.lua
+Modules\Shops.lua
+Modules\Learn.lua
+Modules\Minimap.lua
+Modules\Browser.lua

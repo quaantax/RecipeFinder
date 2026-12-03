@@ -1,0 +1,983 @@
+-- Cada archivo .lua de un addon recibe dos valores en "...":
+--   ADDON_NAME: el nombre de la carpeta ("RecipeFinder")
+--   ns: una tabla compartida por todos los archivos del addon (namespace)
+local ADDON_NAME, ns = ...
+local L = ns.L
+
+ns.Data = ns.Data or { recipes = {}, npcs = {}, quests = {} }
+
+-- Profesiones que reconocemos. La clave es la misma que usa Data/Recipes.lua;
+-- el número es el hechizo de la profesión, que usamos para obtener su nombre
+-- traducido al idioma del cliente ("Encantamiento", "Herrería"...).
+ns.PROFESSIONS = {
+    alchemy = 2259, blacksmithing = 2018, cooking = 2550, enchanting = 7411,
+    engineering = 4036, firstaid = 3273, fishing = 7620, leatherworking = 2108,
+    tailoring = 3908,
+}
+
+-- Nombre de un hechizo. Las versiones nuevas del cliente usan C_Spell,
+-- las antiguas GetSpellInfo; así funciona en ambas.
+local function GetSpellName(spellID)
+    if C_Spell and C_Spell.GetSpellName then
+        return C_Spell.GetSpellName(spellID)
+    end
+    return (GetSpellInfo(spellID))
+end
+
+-- Icono de cada profesión (los mismos que usa el juego en sus pestañas).
+local PROFESSION_ICONS = {
+    alchemy = "Interface\\Icons\\Trade_Alchemy",
+    blacksmithing = "Interface\\Icons\\Trade_BlackSmithing",
+    cooking = "Interface\\Icons\\INV_Misc_Food_15",
+    enchanting = "Interface\\Icons\\Trade_Engraving",
+    engineering = "Interface\\Icons\\Trade_Engineering",
+    firstaid = "Interface\\Icons\\Spell_Holy_SealOfSacrifice",
+    fishing = "Interface\\Icons\\Trade_Fishing",
+    leatherworking = "Interface\\Icons\\Trade_LeatherWorking",
+    tailoring = "Interface\\Icons\\Trade_Tailoring",
+}
+function ns.GetProfessionIcon(key)
+    return PROFESSION_ICONS[key] or "Interface\\Icons\\INV_Misc_QuestionMark"
+end
+
+-- Nombre traducido de una profesión ("enchanting" -> "Encantamiento").
+function ns.GetProfessionName(key)
+    return GetSpellName(ns.PROFESSIONS[key]) or key
+end
+
+-- Utilidad para mensajes en el chat.
+function ns.Print(...)
+    print("|cff33ccff" .. ADDON_NAME .. "|r:", ...)
+end
+
+---------------------------------------------------------------------------
+-- Índice inverso npcID -> { itemID de receta, ... }
+-- Se construye una vez al cargar para que consultar un mob sea instantáneo.
+---------------------------------------------------------------------------
+ns.npcIndex = {}
+
+local function BuildNpcIndex()
+    wipe(ns.npcIndex)
+    for itemID, recipe in pairs(ns.Data.recipes) do
+        recipe.key = itemID -- para saber la clave teniendo sólo la receta
+        for _, source in ipairs(recipe.sources) do
+            if source.type == "drop" then
+                local list = ns.npcIndex[source.npc]
+                if not list then
+                    list = {}
+                    ns.npcIndex[source.npc] = list
+                end
+                list[#list + 1] = itemID
+            end
+        end
+    end
+end
+ns.BuildNpcIndex = BuildNpcIndex -- (Learn.lua lo rehace al apuntar mobs nuevos)
+
+-- El GUID de un mob es un texto como "Creature-0-1234-0-12-4494-0000ABCD".
+-- El sexto campo es el ID del NPC, que es lo que usan nuestros datos.
+-- Forever (como el WoW moderno) protege algunos valores del juego como
+-- "secretos": un addon no puede compararlos ni trocearlos (da error). Esta
+-- función devuelve el valor si es normal y nil si es secreto.
+function ns.Plain(value)
+    if issecretvalue and issecretvalue(value) then return nil end
+    return value
+end
+
+function ns.GetNpcIDFromGUID(guid)
+    guid = ns.Plain(guid)
+    if not guid then return nil end
+    local unitType, _, _, _, _, npcID = strsplit("-", guid)
+    if unitType == "Creature" or unitType == "Vehicle" then
+        return tonumber(npcID)
+    end
+end
+
+---------------------------------------------------------------------------
+-- Profesiones del personaje
+---------------------------------------------------------------------------
+-- ns.playerProfessions = { enchanting = 285, tailoring = 300, ... }
+ns.playerProfessions = {}
+
+-- Tabla de este personaje dentro de RecipeFinderDB (se rellena al cargar).
+-- Tiene que declararse aquí arriba, antes de las funciones que la usan: en
+-- Lua, una función sólo ve las variables locales declaradas antes que ella.
+local charDB
+
+-- ID de "línea de habilidad" de cada profesión (es fijo en todos los idiomas).
+local SKILL_LINE_IDS = {
+    [171] = "alchemy", [164] = "blacksmithing", [185] = "cooking", [333] = "enchanting",
+    [202] = "engineering", [129] = "firstaid", [356] = "fishing", [165] = "leatherworking",
+    [197] = "tailoring",
+    -- Líneas propias de Forever (las profesiones tienen dos IDs).
+    [2937] = "alchemy", [2938] = "blacksmithing", [2940] = "enchanting",
+    [2941] = "engineering", [2945] = "leatherworking", [2948] = "tailoring",
+}
+
+-- Nombres conocidos por si el juego no nos da el nombre traducido.
+local KNOWN_NAMES = {
+    alchemy = { "alchemy", "alquimia" },
+    blacksmithing = { "blacksmithing", "herrería" },
+    cooking = { "cooking", "cocina" },
+    enchanting = { "enchanting", "encantamiento" },
+    engineering = { "engineering", "ingeniería" },
+    firstaid = { "first aid", "primeros auxilios" },
+    fishing = { "fishing", "pesca" },
+    leatherworking = { "leatherworking", "peletería" },
+    tailoring = { "tailoring", "sastrería" },
+}
+
+-- nombre en minúsculas -> clave interna
+local function BuildNameLookup()
+    local byName = {}
+    for key, spellID in pairs(ns.PROFESSIONS) do
+        local name = GetSpellName(spellID)
+        if name then byName[name:lower()] = key end
+    end
+    for key, names in pairs(KNOWN_NAMES) do
+        for _, name in ipairs(names) do byName[name] = key end
+    end
+    return byName
+end
+
+-- Información para /rfinder debug sobre qué método ha funcionado.
+ns.professionScanInfo = {}
+
+-- Método 1: GetProfessions() (API moderna). Devuelve el ID de la línea de
+-- habilidad, así que no depende del idioma.
+local function ScanWithGetProfessions(info)
+    if not GetProfessions then return end
+    local indices = { GetProfessions() }
+    info[#info + 1] = "GetProfessions: " .. #indices .. " índices"
+    for _, index in pairs(indices) do
+        if index then
+            local name, _, rank, _, _, _, skillLine = GetProfessionInfo(index)
+            info[#info + 1] = ("  %s (línea %s, nivel %s)"):format(tostring(name), tostring(skillLine), tostring(rank))
+            local key = SKILL_LINE_IDS[skillLine]
+            if key then ns.playerProfessions[key] = rank end
+        end
+    end
+end
+
+-- Método 2: la ventana de "Habilidades" (API clásica), comparando nombres.
+-- Ojo: si una categoría está plegada, sus líneas no aparecen; por eso
+-- desplegamos las cabeceras y luego las dejamos como estaban.
+local function ScanWithSkillLines(info)
+    if not GetNumSkillLines then return end
+    local byName = BuildNameLookup()
+
+    local collapsed = {}
+    for i = GetNumSkillLines(), 1, -1 do
+        local name, isHeader, isExpanded = GetSkillLineInfo(i)
+        if isHeader and not isExpanded then
+            collapsed[#collapsed + 1] = name
+            ExpandSkillHeader(i)
+        end
+    end
+
+    info[#info + 1] = "GetSkillLineInfo: " .. GetNumSkillLines() .. " líneas"
+    for i = 1, GetNumSkillLines() do
+        local name, isHeader, _, rank = GetSkillLineInfo(i)
+        if not isHeader and name then
+            local key = byName[name:lower()]
+            if key then
+                ns.playerProfessions[key] = rank
+                info[#info + 1] = ("  %s -> %s (%d)"):format(name, key, rank)
+            end
+        end
+    end
+
+    -- Volver a plegar lo que estaba plegado (buscando por nombre, porque los
+    -- índices cambian al plegar).
+    for _, headerName in ipairs(collapsed) do
+        for i = 1, GetNumSkillLines() do
+            local name, isHeader = GetSkillLineInfo(i)
+            if isHeader and name == headerName then
+                CollapseSkillHeader(i)
+                break
+            end
+        end
+    end
+end
+
+function ns.ScanProfessions()
+    wipe(ns.playerProfessions)
+    local info = {}
+    for _, method in ipairs({ ScanWithGetProfessions, ScanWithSkillLines }) do
+        local ok, err = pcall(method, info)
+        if not ok then info[#info + 1] = "Error: " .. tostring(err) end
+    end
+    ns.professionScanInfo = info
+    -- Guardamos las profesiones del personaje para poder avisar de las
+    -- recetas que les faltan a tus otros personajes (vendedor, subasta...).
+    if charDB and next(ns.playerProfessions) then
+        charDB.professions = {}
+        for key, rank in pairs(ns.playerProfessions) do charDB.professions[key] = rank end
+        -- Y las recetas que conoce. Al entrar, a veces el juego aún no ha
+        -- dado las profesiones; así se guardan en cuanto las tenemos.
+        if ns.RememberKnownSpells then ns.RememberKnownSpells() end
+    end
+end
+
+---------------------------------------------------------------------------
+-- Recetas conocidas
+---------------------------------------------------------------------------
+-- Dos métodos:
+--  1. IsPlayerSpell(spellID): pregunta directamente al juego si el personaje
+--     conoce el hechizo de fabricación. Rápido y sin abrir ventanas.
+--  2. Caché: al abrir la ventana de una profesión leemos todas sus recetas y
+--     las guardamos en RecipeFinderDB (SavedVariables, persiste entre sesiones).
+-- Usamos los dos por si el primero no funcionara con alguna profesión.
+
+
+-- Devuelve si la receta es conocida y, para /rfinder debug, por qué método.
+-- knownNames en minúsculas, por personaje (para comparar sin mayúsculas).
+local lowerNames = setmetatable({}, { __mode = "k" })
+local function KnowsName(char, name)
+    if not (name and char.knownNames) then return false end
+    local lower = lowerNames[char]
+    if not lower then
+        lower = {}
+        for n in pairs(char.knownNames) do lower[n:lower()] = true end
+        lowerNames[char] = lower
+    end
+    return lower[name:lower()] or false
+end
+
+-- Lo que enseña una receta sin hechizo conocido (las nuevas de Forever):
+-- su nombre sin "Receta:" ("Receta: elixir X" -> "elixir X").
+local function Taught(recipe)
+    if recipe.taught or (recipe.spell or 0) > 0 or not recipe.key or recipe.key <= 0 then
+        return recipe.taught
+    end
+    local name = ((C_Item and C_Item.GetItemInfo) or GetItemInfo)(recipe.key)
+    if name then recipe.taught = name:match("^[^:]+:%s*(.+)$") or name end
+    return recipe.taught
+end
+
+function ns.GetKnownMethod(recipe)
+    if IsPlayerSpell and recipe.spell > 0 and IsPlayerSpell(recipe.spell) then return "spell" end
+    if not charDB then return nil end
+    if charDB.known[recipe.spell] then return "cache" end
+    if recipe.product > 0 and charDB.knownProducts[recipe.product] then return "product" end
+    -- El tooltip del objeto de receta decía "Ya aprendido".
+    if recipe.key and charDB.knownItems and charDB.knownItems[recipe.key] then return "item" end
+    local name = recipe.spell > 0 and GetSpellName(recipe.spell)
+    if name and charDB.knownNames[name] then return "name" end
+    if Taught(recipe) and KnowsName(charDB, recipe.taught) then return "name" end
+    return nil
+end
+
+function ns.IsRecipeKnown(recipe)
+    return ns.GetKnownMethod(recipe) ~= nil
+end
+
+-- Apunta en la caché las recetas que el juego dice que conoces, para que
+-- tus otros personajes sepan cuáles tiene éste aunque no abra la ventana de
+-- la profesión (IsPlayerSpell sólo sirve para el personaje conectado).
+function ns.RememberKnownSpells()
+    if not (charDB and IsPlayerSpell) then return end
+    for _, recipe in pairs(ns.Data.recipes) do
+        if ns.playerProfessions[recipe.prof] and IsPlayerSpell(recipe.spell) then
+            charDB.known[recipe.spell] = true
+        end
+    end
+end
+
+-- ¿Conoce la receta otro personaje? Sólo con lo que tenemos guardado.
+local function KnownByChar(char, recipe)
+    if char.known and char.known[recipe.spell] then return true end
+    if recipe.product > 0 and char.knownProducts and char.knownProducts[recipe.product] then return true end
+    if recipe.key and char.knownItems and char.knownItems[recipe.key] then return true end
+    local name = recipe.spell > 0 and GetSpellName(recipe.spell)
+    if name and char.knownNames and char.knownNames[name] then return true end
+    return KnowsName(char, Taught(recipe))
+end
+
+-- Separa la clave "Nombre-Reino" de un personaje. Si al guardarlo el juego
+-- aún no sabía el reino (clave "Nombre-" o sin guion), se toma el actual.
+function ns.SplitCharKey(key)
+    key = key or ""
+    local name, realm = key:match("^(.-)%-(.*)$")
+    if not name or name == "" then name = key end
+    if not realm or realm == "" then realm = GetRealmName() end
+    return name, realm
+end
+
+-- ¿Conoce la receta el personaje guardado con esta clave ("Nombre-Reino")?
+-- Para el conectado se pregunta al juego; para los demás, lo guardado.
+function ns.IsRecipeKnownByChar(key, recipe)
+    if key == ns.charKey then return ns.IsRecipeKnown(recipe) end
+    local char = RecipeFinderDB.chars[key]
+    return char and KnownByChar(char, recipe) or false
+end
+
+-- Profesiones (clave -> nivel) del personaje guardado con esta clave.
+function ns.GetCharProfessions(key)
+    if key == ns.charKey then return ns.playerProfessions end
+    local char = RecipeFinderDB.chars[key]
+    return char and char.professions or {}
+end
+
+-- Personajes guardados con alguna profesión: { key, name, realm, class },
+-- el conectado primero y el resto por nombre.
+function ns.GetSavedChars()
+    local list = {}
+    for key, char in pairs(RecipeFinderDB.chars) do
+        local name, realm = ns.SplitCharKey(key)
+        local profs = ns.GetCharProfessions(key)
+        if key == ns.charKey or next(profs) then
+            list[#list + 1] = { key = key, name = name, realm = realm, class = char.class }
+        end
+    end
+    table.sort(list, function(a, b)
+        if (a.key == ns.charKey) ~= (b.key == ns.charKey) then return a.key == ns.charKey end
+        return a.key < b.key
+    end)
+    return list
+end
+
+-- Personajes (de este reino y facción) que tienen la profesión y no conocen
+-- la receta. Devuelve una lista de { name, rank, class, isPlayer }, con el
+-- personaje conectado el primero.
+function ns.GetCharsMissingRecipe(recipe)
+    local result = {}
+    if not (recipe and RecipeFinderDB and RecipeFinderDB.chars) then return result end
+    if ns.IsRecipeWanted(recipe) then
+        result[1] = { name = UnitName("player"), rank = ns.playerProfessions[recipe.prof],
+            class = charDB and charDB.class, isPlayer = true }
+    end
+    local realm, faction = GetRealmName(), UnitFactionGroup("player")
+    local others = {}
+    for key, char in pairs(RecipeFinderDB.chars) do
+        local name, charRealm = ns.SplitCharKey(key)
+        if char ~= charDB and charRealm == realm
+            and (not char.faction or char.faction == faction)
+            and char.professions and char.professions[recipe.prof]
+            and not KnownByChar(char, recipe) then
+            others[#others + 1] = { name = name, rank = char.professions[recipe.prof], class = char.class }
+        end
+    end
+    table.sort(others, function(a, b) return a.name < b.name end)
+    for _, c in ipairs(others) do result[#result + 1] = c end
+    return result
+end
+
+-- Personajes (de este reino y facción) que ya conocen la receta, con el
+-- mismo formato que GetCharsMissingRecipe (el conectado primero).
+function ns.GetCharsKnowingRecipe(recipe)
+    local result = {}
+    if not (recipe and RecipeFinderDB and RecipeFinderDB.chars) then return result end
+    if ns.IsRecipeKnown(recipe) then
+        result[1] = { name = UnitName("player"), rank = ns.playerProfessions[recipe.prof],
+            class = charDB and charDB.class, isPlayer = true }
+    end
+    local realm, faction = GetRealmName(), UnitFactionGroup("player")
+    local others = {}
+    for key, char in pairs(RecipeFinderDB.chars) do
+        local name, charRealm = ns.SplitCharKey(key)
+        if char ~= charDB and charRealm == realm
+            and (not char.faction or char.faction == faction)
+            and KnownByChar(char, recipe) then
+            others[#others + 1] = { name = name, rank = char.professions and char.professions[recipe.prof], class = char.class }
+        end
+    end
+    table.sort(others, function(a, b) return a.name < b.name end)
+    for _, c in ipairs(others) do result[#result + 1] = c end
+    return result
+end
+
+-- Opciones guardadas. ns.SetSetting avisa a quien se haya suscrito con
+-- ns.OnSettingChanged (p. ej. las placas de nombre se redibujan).
+local settingListeners = {}
+
+ns.DEFAULT_SETTINGS = {
+    nameplates = true,    -- icono en las placas de nombre de enemigos
+    tooltipMobs = true,   -- líneas en el tooltip de los mobs
+    tooltipItems = true,  -- líneas en el tooltip de los objetos de receta
+    otherFaction = false, -- mostrar vendedores y misiones de la otra facción
+    showKnown = false,    -- incluir en la lista las recetas que ya conoces
+    learnableOnly = false, -- sólo las recetas que tu nivel de profesión permite
+    sortBy = "level",     -- columna por la que se ordena la lista: level, name, source
+    sortAsc = true,       -- orden ascendente (false = descendente)
+    rowTooltipShift = true, -- tooltip de la lista sólo con Mayúsculas pulsada
+    tooltipChars = true,  -- "Le falta a: ..." en el tooltip de las recetas
+    tooltipKnownBy = true, -- "Ya la conocen: ..." en el tooltip de las recetas
+    shopMarks = true,     -- marca en las recetas del vendedor y la subasta
+    merchantChat = true,  -- aviso en el chat al abrir un vendedor con recetas
+    minimap = true,       -- botón en el minimapa
+    minimapAngle = 220,   -- posición del botón alrededor del minimapa (grados)
+}
+
+function ns.GetSetting(key)
+    return RecipeFinderDB and RecipeFinderDB.settings and RecipeFinderDB.settings[key]
+end
+
+function ns.SetSetting(key, value)
+    RecipeFinderDB.settings[key] = value
+    for _, fn in ipairs(settingListeners[key] or {}) do fn(value) end
+end
+
+function ns.OnSettingChanged(key, fn)
+    settingListeners[key] = settingListeners[key] or {}
+    table.insert(settingListeners[key], fn)
+end
+
+-- Recetas que suelta un NPC y que le interesan al personaje (lista de itemIDs).
+function ns.GetWantedRecipesForNpc(npcID)
+    local result = {}
+    for _, itemID in ipairs(npcID and ns.npcIndex[npcID] or {}) do
+        if ns.IsRecipeWanted(ns.Data.recipes[itemID]) then
+            result[#result + 1] = itemID
+        end
+    end
+    return result
+end
+
+---------------------------------------------------------------------------
+-- Facción: los vendedores y misiones pueden ser sólo de Alianza ("A") o de
+-- Horda ("H"). Los drops de mobs valen para todos.
+---------------------------------------------------------------------------
+local FACTION_NAMES = {
+    alliance = "A", alianza = "A",
+    horde = "H", horda = "H",
+}
+
+-- UnitFactionGroup devuelve el nombre en inglés ("Alliance") y el traducido
+-- ("Alianza"); probamos los dos por si el cliente no se comporta como esperamos.
+function ns.GetPlayerFaction()
+    local group, localized = UnitFactionGroup("player")
+    return FACTION_NAMES[(group or ""):lower()] or FACTION_NAMES[(localized or ""):lower()]
+end
+
+function ns.IsSourceAvailable(source)
+    if ns.GetSetting("otherFaction") then return true end
+    local mine = ns.GetPlayerFaction()
+    -- Si no sabemos la facción del personaje, mejor no ocultar nada.
+    if not mine then return true end
+    local faction
+    if source.type == "vendor" then
+        local npc = ns.Data.npcs[source.npc]
+        faction = npc and npc.faction
+    elseif source.type == "quest" then
+        local quest = ns.Data.quests[source.quest]
+        faction = quest and quest.faction
+    end
+    return faction == nil or faction == mine
+end
+
+-- Fuentes de una receta que puede usar este personaje.
+function ns.GetAvailableSources(recipe)
+    local result = {}
+    for _, source in ipairs(recipe.sources) do
+        if ns.IsSourceAvailable(source) then result[#result + 1] = source end
+    end
+    return result
+end
+
+-- ¿Le interesa esta receta al personaje? (tiene la profesión y no la conoce)
+function ns.IsRecipeWanted(recipe)
+    return ns.playerProfessions[recipe.prof] ~= nil and not ns.IsRecipeKnown(recipe)
+end
+
+-- Los enlaces de recetas son del tipo "|Henchant:20034|h[...]|h": el número
+-- es el hechizo de fabricación.
+local function SpellIDFromLink(link)
+    return link and tonumber(link:match("enchant:(%d+)"))
+end
+
+-- De cada receta de la ventana guardamos tres cosas, porque Forever a veces
+-- cambia el hechizo o el nombre de una receta respecto a vanilla:
+--   known[hechizo]          el hechizo de fabricación (si el enlace lo da)
+--   knownProducts[itemID]   el objeto que fabrica
+--   knownNames[nombre]      su nombre (para encantamientos, que no fabrican objeto)
+local function RememberKnown(spellID, productLink, name)
+    if spellID then charDB.known[spellID] = true end
+    local product = productLink and tonumber(productLink:match("item:(%d+)"))
+    if product then charDB.knownProducts[product] = true end
+    if name then charDB.knownNames[name] = true end
+end
+
+-- Clave interna de la profesión de la ventana abierta, por su nombre.
+local function WindowProfession(name)
+    return name and BuildNameLookup()[name:lower()]
+end
+
+-- Además de guardarla como conocida, se la pasamos a Learn.lua: si no está
+-- en los datos (receta nueva de Forever), la añade a la lista.
+local function RememberWindowRecipe(prof, spellID, productLink, name)
+    RememberKnown(spellID, productLink, name)
+    if prof and spellID and ns.RecordCraft then
+        return ns.RecordCraft(prof, spellID, name, productLink and tonumber(productLink:match("item:(%d+)")))
+    end
+end
+
+local function CacheTradeSkillWindow()
+    if not charDB then return end
+    -- Ventana normal de profesiones (todas salvo Encantamiento en vanilla).
+    if GetNumTradeSkills then
+        local prof = WindowProfession(GetTradeSkillLine and GetTradeSkillLine())
+        local new = false
+        for i = 1, GetNumTradeSkills() do
+            local name, skillType = GetTradeSkillInfo(i)
+            if skillType ~= "header" then
+                new = RememberWindowRecipe(prof,
+                    GetTradeSkillRecipeLink and SpellIDFromLink(GetTradeSkillRecipeLink(i)),
+                    GetTradeSkillItemLink and GetTradeSkillItemLink(i),
+                    name) or new
+            end
+        end
+        if new and ns.SeenChanged then ns.SeenChanged() end
+    end
+end
+
+local function CacheCraftWindow()
+    if not charDB then return end
+    -- En vanilla, Encantamiento usa otra ventana ("Craft") con su propia API.
+    if GetNumCrafts then
+        local prof = WindowProfession((GetCraftDisplaySkillLine and GetCraftDisplaySkillLine())
+            or (GetCraftName and GetCraftName()))
+        local new = false
+        for i = 1, GetNumCrafts() do
+            local name, _, craftType = GetCraftInfo(i)
+            if craftType ~= "header" then
+                new = RememberWindowRecipe(prof,
+                    GetCraftRecipeLink and SpellIDFromLink(GetCraftRecipeLink(i)),
+                    GetCraftItemLink and GetCraftItemLink(i),
+                    name) or new
+            end
+        end
+        if new and ns.SeenChanged then ns.SeenChanged() end
+    end
+end
+
+---------------------------------------------------------------------------
+-- Eventos: el juego nos avisa de cosas que pasan y reaccionamos.
+---------------------------------------------------------------------------
+local frame = CreateFrame("Frame")
+local handlers = {}
+
+function handlers.ADDON_LOADED(name)
+    if name ~= ADDON_NAME then return end
+    -- RecipeFinderDB lo carga el juego desde disco (ver ## SavedVariables en el .toc).
+    RecipeFinderDB = RecipeFinderDB or {}
+    RecipeFinderDB.chars = RecipeFinderDB.chars or {}
+    local charKey = UnitName("player") .. "-" .. GetRealmName()
+    ns.charKey = charKey
+    RecipeFinderDB.chars[charKey] = RecipeFinderDB.chars[charKey] or { known = {} }
+    -- Nivel de profesión requerido leído del juego (clave de receta -> nivel).
+    RecipeFinderDB.skill = RecipeFinderDB.skill or {}
+    charDB = RecipeFinderDB.chars[charKey]
+    charDB.knownProducts = charDB.knownProducts or {}
+    charDB.knownNames = charDB.knownNames or {}
+    charDB.knownItems = charDB.knownItems or {} -- [itemID de receta] = true si el juego dice "Ya aprendido"
+    charDB.class = select(2, UnitClass("player"))
+    charDB.faction = UnitFactionGroup("player")
+
+    -- Opciones (compartidas por todos los personajes). Valores por defecto:
+    RecipeFinderDB.settings = RecipeFinderDB.settings or {}
+    for key, value in pairs(ns.DEFAULT_SETTINGS) do
+        if RecipeFinderDB.settings[key] == nil then RecipeFinderDB.settings[key] = value end
+    end
+
+    -- Nombres de NPC tal como los da el juego (ver LearnNpcName).
+    RecipeFinderDB.npcNames = RecipeFinderDB.npcNames or {}
+    for id, name in pairs(RecipeFinderDB.npcNames) do
+        if ns.Data.npcs[id] then ns.Data.npcs[id].name = name end
+    end
+
+    -- Fuentes vistas por ti (Learn.lua): se mezclan con los datos antes de
+    -- construir el índice de mobs.
+    if ns.MergeSeen then ns.MergeSeen() end
+    BuildNpcIndex()
+    frame:UnregisterEvent("ADDON_LOADED")
+end
+
+-- Forever no da el nombre del reino al cargar el addon (ADDON_LOADED), así
+-- que el personaje se guarda como "Nombre-". Al entrar al mundo ya lo sabe:
+-- si es así, pasamos sus datos a "Nombre-Reino" (juntando lo que hubiera).
+local function FixCharKey()
+    local realm = GetRealmName()
+    if not realm or realm == "" then return end
+    local newKey = UnitName("player") .. "-" .. realm
+    if newKey == ns.charKey then return end
+    local chars = RecipeFinderDB.chars
+    local target = chars[newKey]
+    if target then
+        for _, field in ipairs({ "known", "knownProducts", "knownNames" }) do
+            target[field] = target[field] or {}
+            for k, v in pairs(charDB[field] or {}) do target[field][k] = v end
+        end
+        target.class, target.faction = charDB.class, charDB.faction
+        target.professions = charDB.professions or target.professions
+    else
+        target = charDB
+    end
+    chars[ns.charKey] = nil
+    chars[newKey] = target
+    ns.charKey, charDB = newKey, target
+end
+
+function handlers.PLAYER_LOGIN()
+    FixCharKey()
+    ns.ScanProfessions()
+    ns.RememberKnownSpells()
+end
+
+-- Al salir, por si has aprendido recetas durante la sesión.
+function handlers.PLAYER_LOGOUT()
+    ns.RememberKnownSpells()
+end
+
+-- Al subir de nivel una profesión o aprender una nueva.
+function handlers.SKILL_LINES_CHANGED()
+    ns.ScanProfessions()
+end
+
+-- Al ver un NPC de nuestros datos (ratón encima, objetivo o placa de
+-- nombre), guardamos su nombre tal como lo da el juego: así se corrigen los
+-- que falten en las traducciones o los que Forever haya cambiado.
+local function LearnNpcName(unit)
+    if not (RecipeFinderDB and RecipeFinderDB.npcNames) then return end
+    local npcID = ns.GetNpcIDFromGUID(UnitGUID(unit))
+    local npc = npcID and ns.Data.npcs[npcID]
+    if not npc then return end
+    local name = ns.Plain(UnitName(unit))
+    if not name or name == "" or name == UNKNOWNOBJECT or name == npc.name then return end
+    npc.name = name
+    RecipeFinderDB.npcNames[npcID] = name
+end
+function handlers.UPDATE_MOUSEOVER_UNIT() LearnNpcName("mouseover") end
+function handlers.PLAYER_TARGET_CHANGED() LearnNpcName("target") end
+function handlers.NAME_PLATE_UNIT_ADDED(unit) LearnNpcName(unit) end
+
+-- Ventana de profesión moderna (C_TradeSkillUI), la que usa Forever. Sólo
+-- da recetas mientras la ventana está abierta. El ID de cada receta es el
+-- hechizo de fabricación.
+local function CacheModernTradeSkill()
+    local T = C_TradeSkillUI
+    if not (charDB and T and T.GetAllRecipeIDs and T.GetRecipeInfo) then return end
+    -- Sólo tus profesiones (no las enlazadas de otro jugador ni las de un NPC).
+    if T.IsTradeSkillLinked and T.IsTradeSkillLinked() then return end
+    if T.IsTradeSkillGuild and T.IsTradeSkillGuild() then return end
+    if T.IsNPCCrafting and T.IsNPCCrafting() then return end
+    local ok, ids = pcall(T.GetAllRecipeIDs)
+    if not ok or type(ids) ~= "table" then return end
+
+    -- Profesión de la ventana (por si una receta no dice la suya).
+    local windowProf
+    if T.GetBaseProfessionInfo then
+        local okBase, base = pcall(T.GetBaseProfessionInfo)
+        if okBase and type(base) == "table" then
+            windowProf = SKILL_LINE_IDS[base.professionID] or WindowProfession(base.professionName)
+        end
+    end
+
+    local new = false
+    for _, recipeID in ipairs(ids) do
+        local okInfo, info = pcall(T.GetRecipeInfo, recipeID)
+        if okInfo and info and info.learned then
+            local prof = windowProf
+            if T.GetTradeSkillLineForRecipe then
+                local okLine, line, _, parent = pcall(T.GetTradeSkillLineForRecipe, recipeID)
+                if okLine then prof = SKILL_LINE_IDS[line] or SKILL_LINE_IDS[parent] or prof end
+            end
+            local link
+            if T.GetRecipeItemLink then
+                local okLink, l = pcall(T.GetRecipeItemLink, recipeID)
+                if okLink then link = l end
+            end
+            new = RememberWindowRecipe(prof, recipeID, link, info.name) or new
+        end
+    end
+    if new and ns.SeenChanged then ns.SeenChanged() end
+end
+
+-- La lista llega poco a poco tras abrir la ventana: agrupamos los avisos.
+local modernPending = false
+local function ScheduleModernCache()
+    if modernPending or not (C_TradeSkillUI and C_TradeSkillUI.GetAllRecipeIDs) then return end
+    modernPending = true
+    C_Timer.After(0.5, function()
+        modernPending = false
+        CacheModernTradeSkill()
+    end)
+end
+
+handlers.TRADE_SKILL_SHOW = function()
+    CacheTradeSkillWindow()
+    ScheduleModernCache()
+end
+handlers.TRADE_SKILL_UPDATE = CacheTradeSkillWindow
+handlers.TRADE_SKILL_LIST_UPDATE = ScheduleModernCache
+handlers.TRADE_SKILL_DATA_SOURCE_CHANGED = ScheduleModernCache
+handlers.CRAFT_SHOW = CacheCraftWindow
+handlers.CRAFT_UPDATE = CacheCraftWindow
+
+---------------------------------------------------------------------------
+-- Nivel de profesión requerido.
+-- Los datos son de vanilla, pero Forever ha cambiado algunos requisitos, así
+-- que preferimos lo que diga el propio juego y lo guardamos en
+-- RecipeFinderDB.skill. Si aún no lo sabemos, usamos el dato de vanilla.
+---------------------------------------------------------------------------
+
+-- "Requiere %s (%d)" (texto del juego, ya traducido) -> patrón de búsqueda
+-- "Requiere (.+) %((%d+)%)".
+local SKILL_PATTERN = ITEM_MIN_SKILL and ITEM_MIN_SKILL
+    :gsub("([%(%)%.%-%+%?%[%]%^%$])", "%%%1")
+    :gsub("%%%d?%$?s", "(.+)")
+    :gsub("%%%d?%$?d", "(%%d+)")
+
+local scanTooltip
+local function GetItemTooltipLines(itemID)
+    local lines = {}
+    if C_TooltipInfo and C_TooltipInfo.GetItemByID then
+        local data = C_TooltipInfo.GetItemByID(itemID)
+        for _, line in ipairs(data and data.lines or {}) do
+            lines[#lines + 1] = ns.Plain(line.leftText)
+        end
+    else
+        -- Clientes antiguos: tooltip oculto que rellenamos y leemos línea a línea.
+        if not scanTooltip then
+            scanTooltip = CreateFrame("GameTooltip", "RecipeFinderScanTooltip", nil, "GameTooltipTemplate")
+        end
+        scanTooltip:SetOwner(WorldFrame, "ANCHOR_NONE")
+        scanTooltip:SetItemByID(itemID)
+        for i = 1, scanTooltip:NumLines() do
+            local fs = _G["RecipeFinderScanTooltipTextLeft" .. i]
+            lines[#lines + 1] = fs and ns.Plain(fs:GetText())
+        end
+    end
+    return lines
+end
+
+-- Lee "Requiere Herrería (65)" del tooltip del objeto de receta.
+local function ReadSkillFromItem(itemID)
+    if not SKILL_PATTERN then return nil end
+    for _, text in ipairs(GetItemTooltipLines(itemID)) do
+        local _, rank = (text or ""):match(SKILL_PATTERN)
+        if rank then return tonumber(rank) end
+    end
+end
+
+-- ¿Dice el tooltip del objeto "Ya aprendido"? (texto del juego, ya
+-- traducido). Sólo sirve para el personaje conectado; lo guardamos para que
+-- lo sepan también tus otros personajes. lines: líneas ya leídas (opcional).
+function ns.CheckItemKnownByPlayer(itemID, lines)
+    lines = lines or GetItemTooltipLines(itemID)
+    if #lines < 2 or not ITEM_SPELL_KNOWN then return nil end -- aún no está en caché
+    local known = false
+    for _, text in ipairs(lines) do
+        if text == ITEM_SPELL_KNOWN then known = true break end
+    end
+    if charDB then
+        charDB.knownItems = charDB.knownItems or {}
+        charDB.knownItems[itemID] = known or nil
+    end
+    return known
+end
+
+-- Recetas que no están en nuestros datos (las nuevas de Forever): las
+-- reconocemos por ser objetos de tipo "Receta". La profesión sale de su
+-- subclase y lo que enseña, del nombre ("Receta: elixir X" -> "elixir X").
+local RECIPE_CLASS = Enum and Enum.ItemClass and Enum.ItemClass.Recipe or 9
+local RECIPE_SUBCLASS = {
+    [1] = "leatherworking", [2] = "tailoring", [3] = "engineering", [4] = "blacksmithing",
+    [5] = "cooking", [6] = "alchemy", [7] = "firstaid", [8] = "enchanting", [9] = "fishing",
+}
+local extraRecipes = {}
+function ns.GetRecipeForItem(itemID)
+    if not itemID then return nil end
+    local recipe = ns.Data.recipes[itemID] or extraRecipes[itemID]
+    if recipe then return recipe end
+    local getInstant = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
+    if not getInstant then return nil end
+    local _, _, _, _, _, classID, subclassID = getInstant(itemID)
+    local prof = classID == RECIPE_CLASS and RECIPE_SUBCLASS[subclassID]
+    if not prof then return nil end
+    local name = ((C_Item and C_Item.GetItemInfo) or GetItemInfo)(itemID)
+    if not name then return nil end -- aún no está en caché: la próxima vez
+    recipe = {
+        key = itemID, prof = prof, spell = 0, product = 0, skill = 0, sources = {},
+        taught = name:match("^[^:]+:%s*(.+)$") or name, extra = true,
+    }
+    extraRecipes[itemID] = recipe
+    return recipe
+end
+
+function ns.GetRecipeSkill(recipe)
+    local key = recipe.key
+    local known = RecipeFinderDB and RecipeFinderDB.skill and RecipeFinderDB.skill[key]
+    if known then return known end
+    if key and key > 0 then
+        local ok, rank = pcall(ReadSkillFromItem, key)
+        if ok and rank then
+            RecipeFinderDB.skill[key] = rank
+            return rank
+        end
+    end
+    return recipe.skill
+end
+
+-- Ventana del instructor: cada servicio dice su nivel requerido. Lo
+-- relacionamos con nuestras recetas por el nombre traducido del hechizo.
+local function CacheTrainerWindow()
+    if not (GetNumTrainerServices and GetTrainerServiceSkillReq) then return end
+    -- Emparejamos por el objeto que fabrica la receta (lo más fiable) y, si
+    -- no fabrica nada (encantamientos), por el nombre.
+    local byProduct, bySpellName = {}, {}
+    for key, recipe in pairs(ns.Data.recipes) do
+        if key < 0 then
+            if recipe.product > 0 then byProduct[recipe.product] = key end
+            local name = GetSpellName(recipe.spell)
+            if name then bySpellName[name] = key end
+        end
+    end
+    for i = 1, GetNumTrainerServices() do
+        local name, _, category = GetTrainerServiceInfo(i)
+        local link = GetTrainerServiceItemLink and GetTrainerServiceItemLink(i)
+        local product = link and tonumber(link:match("item:(%d+)"))
+        local key = category ~= "header" and ((product and byProduct[product]) or (name and bySpellName[name]))
+        if key then
+            local _, rank = GetTrainerServiceSkillReq(i)
+            if rank and rank > 0 then RecipeFinderDB.skill[key] = rank end
+        end
+    end
+end
+handlers.TRAINER_SHOW = CacheTrainerWindow
+handlers.TRAINER_UPDATE = CacheTrainerWindow
+
+for event in pairs(handlers) do
+    -- pcall: si un evento no existe en esta versión del juego, lo ignoramos.
+    pcall(frame.RegisterEvent, frame, event)
+end
+frame:SetScript("OnEvent", function(_, event, ...)
+    handlers[event](...)
+end)
+
+---------------------------------------------------------------------------
+-- Comandos de chat: /rfinder y /recipefinder
+---------------------------------------------------------------------------
+local function CmdDebug()
+    ns.ScanProfessions()
+    local count = 0
+    for _ in pairs(ns.Data.recipes) do count = count + 1 end
+    ns.Print(("Versión del cliente: %s (%s). Recetas en la base de datos: %d")
+        :format(GetBuildInfo(), select(4, GetBuildInfo()), count))
+    local group, localized = UnitFactionGroup("player")
+    ns.Print(("Facción: UnitFactionGroup = %s / %s -> %s")
+        :format(tostring(group), tostring(localized), tostring(ns.GetPlayerFaction())))
+    ns.Print("Escaneo de profesiones:")
+    for _, line in ipairs(ns.professionScanInfo) do print("  " .. line) end
+
+    ns.Print("Profesiones detectadas:")
+    local any = false
+    for prof, rank in pairs(ns.playerProfessions) do
+        any = true
+        -- Cuántas recetas detecta cada método (el primero que acierta).
+        local total, known = 0, 0
+        local by = { spell = 0, cache = 0, product = 0, item = 0, name = 0 }
+        for _, recipe in pairs(ns.Data.recipes) do
+            if recipe.prof == prof then
+                total = total + 1
+                local method = ns.GetKnownMethod(recipe)
+                if method then
+                    known = known + 1
+                    by[method] = by[method] + 1
+                end
+            end
+        end
+        print(("  %s (%d): %d/%d conocidas  [hechizo: %d, caché: %d, objeto: %d, tooltip: %d, nombre: %d]")
+            :format(prof, rank, known, total, by.spell, by.cache, by.product, by.item, by.name))
+    end
+    if not any then print("  " .. L.NO_PROFESSIONS) end
+end
+
+local function CmdTarget()
+    local npcID = ns.GetNpcIDFromGUID(UnitGUID("target"))
+    if not npcID then
+        ns.Print(L.TARGET_FIRST)
+        return
+    end
+    local list = ns.npcIndex[npcID]
+    ns.Print(L.NPC_RECIPES:format(npcID, list and #list or 0))
+    for _, itemID in ipairs(list or {}) do
+        local recipe = ns.Data.recipes[itemID]
+        print("  " .. ns.GetRecipeName(itemID), ns.IsRecipeKnown(recipe) and L.KNOWN_TAG or "")
+    end
+end
+
+SLASH_RECIPEFINDER1 = "/recipefinder"
+SLASH_RECIPEFINDER2 = "/rfinder"
+SlashCmdList.RECIPEFINDER = function(msg)
+    msg = strtrim(msg or ""):lower()
+    if msg == "debug" then
+        CmdDebug()
+    elseif msg == "target" then
+        CmdTarget()
+    elseif msg == "options" or msg == "opciones" then
+        ns.OpenOptions()
+    elseif msg == "plates" then
+        local value = not ns.GetSetting("nameplates")
+        ns.SetSetting("nameplates", value)
+        ns.Print(value and L.NAMEPLATES_ON or L.NAMEPLATES_OFF)
+    elseif ns.ToggleBrowser then
+        ns.ToggleBrowser()
+    end
+end
+
+---------------------------------------------------------------------------
+-- Nombre de la receta en el idioma del cliente (o en inglés si el juego aún
+-- no tiene el objeto en caché; en ese caso se lo pedimos al servidor).
+---------------------------------------------------------------------------
+-- En clientes recientes GetItemInfo vive en C_Item.
+local GetItemInfo = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+
+-- Las recetas de instructor no tienen objeto: su clave es -hechizo.
+function ns.IsTrainerOnly(key)
+    return key < 0
+end
+
+-- Icono: el del objeto de receta, o el del hechizo si es de instructor.
+local GetItemIcon = (C_Item and C_Item.GetItemIconByID) or GetItemIcon
+function ns.GetRecipeIcon(key)
+    if key > 0 then return GetItemIcon(key) end
+    local recipe = ns.Data.recipes[key]
+    if recipe.product > 0 then return GetItemIcon(recipe.product) end
+    if C_Spell and C_Spell.GetSpellTexture then return C_Spell.GetSpellTexture(recipe.spell) end
+    return GetSpellTexture(recipe.spell)
+end
+
+function ns.GetRecipeName(itemID)
+    if itemID < 0 then
+        -- Receta de instructor: el nombre traducido es el del hechizo.
+        local recipe = ns.Data.recipes[itemID]
+        return GetSpellName(-itemID) or (recipe and recipe.name) or ("#" .. itemID)
+    end
+    local name = GetItemInfo(itemID)
+    if name then return name end
+    if C_Item and C_Item.RequestLoadItemDataByID then
+        C_Item.RequestLoadItemDataByID(itemID)
+    end
+    local recipe = ns.Data.recipes[itemID]
+    return recipe and recipe.name or ("#" .. itemID)
+end
+
+-- Nombre corto para la lista: sin el tipo de receta delante ("Fórmula:",
+-- "Receta:", "Patrón:"...), que es igual en toda la profesión, y en
+-- encantamiento también sin "encantar". Así:
+--   "Fórmula: encantar brazal: espíritu inferior" -> "Brazal: espíritu inferior"
+function ns.GetRecipeShortName(itemID)
+    local name = ns.GetRecipeName(itemID)
+    local short = name
+    if itemID > 0 then
+        short = short:gsub("^[^:]+:%s*", "", 1)
+    end
+    local recipe = ns.Data.recipes[itemID]
+    if recipe and recipe.prof == "enchanting" then
+        short = short:gsub("^[Ee]ncantar%s+", "", 1):gsub("^Enchant%s+", "", 1)
+    end
+    if short == "" then return name end
+    -- Primera letra en mayúscula (sólo si es una letra normal, sin tilde).
+    return (short:gsub("^%l", string.upper))
+end
