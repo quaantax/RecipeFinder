@@ -907,6 +907,39 @@ local function CmdTarget()
     end
 end
 
+-- /rfinder frame: describe el elemento de la interfaz que hay bajo el ratón
+-- (nombre, tipo y texturas, también de sus hijos). Sirve para copiar el
+-- aspecto de las ventanas del juego. Pon el ratón encima y escribe el comando
+-- (con Intro, sin mover el ratón).
+local function CmdFrame()
+    local focus = GetMouseFoci and GetMouseFoci()[1] or (GetMouseFocus and GetMouseFocus())
+    if not focus or focus == WorldFrame then
+        print("RecipeFinder: no mouse frame")
+        return
+    end
+    local function Dump(f, indent, depth)
+        local w, h = f:GetSize()
+        print(("%s%s [%s] %dx%d"):format(indent, ns.Plain(f:GetName()) or "?", f:GetObjectType(), w or 0, h or 0))
+        for _, r in ipairs({ f:GetRegions() }) do
+            if r:IsObjectType("Texture") then
+                local rw, rh = r:GetSize()
+                local l, t, ri, b = r:GetTexCoord()
+                print(("%s  %s %s atlas=%s tex=%s %dx%d shown=%s tc=%.2f,%.2f,%.2f,%.2f"):format(indent,
+                    r:GetDrawLayer() or "?", ns.Plain(r:GetDebugName()) or "",
+                    tostring(r.GetAtlas and r:GetAtlas()), tostring(r:GetTexture()),
+                    rw or 0, rh or 0, tostring(r:IsShown()), l or 0, t or 0, ri or 0, b or 0))
+            end
+        end
+        if depth < 2 then
+            for _, child in ipairs({ f:GetChildren() }) do Dump(child, indent .. "  ", depth + 1) end
+        end
+    end
+    Dump(focus, "", 0)
+    if focus:GetParent() then
+        print("parent: " .. (ns.Plain(focus:GetParent():GetName()) or "?"))
+    end
+end
+
 SLASH_RECIPEFINDER1 = "/recipefinder"
 SLASH_RECIPEFINDER2 = "/rfinder"
 SlashCmdList.RECIPEFINDER = function(msg)
@@ -915,6 +948,8 @@ SlashCmdList.RECIPEFINDER = function(msg)
         CmdDebug()
     elseif msg == "target" then
         CmdTarget()
+    elseif msg == "frame" then
+        CmdFrame()
     elseif msg == "options" or msg == "opciones" then
         ns.OpenOptions()
     elseif msg == "plates" then

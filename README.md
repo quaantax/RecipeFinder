@@ -65,6 +65,7 @@ In the **gear tab** (at the bottom of the right edge of the window) and also in 
 | `/rfinder target` | Lists the recipes dropped by your target |
 | `/rfinder plates` | Toggles the nameplate icon |
 | `/rfinder debug` | Diagnostics: version, faction, professions and known recipes by method (spell, cache, item, name) |
+| `/rfinder frame` | Developer helper: prints the name and textures of the UI element under the mouse (to copy the look of the game's windows) |
 
 ## Where the data comes from
 
@@ -146,6 +147,7 @@ tools/build-questie.js  Data/Questie.lua generator (trial)
 - Chests that don't spawn anywhere in the world (they only exist as a template in the data) aren't counted as a source.
 
 ## Changelog
+- **`/rfinder frame`**: developer helper that prints the textures of the UI element under the mouse.
 - **README in English.**
 - **QuestieDB data trial**: 879 new Forever recipes with their source (vendors, mobs, chests, containers, quests) and 95 new Forever sources on 39 existing recipes; 346 more NPCs with their position (dungeon ones at the entrance). The CMaNGOS data is unchanged: the Questie data is kept separately in `Data/Questie.lua`.
 - **Sort by column**: click Name, Source or Skill to sort the list; click again to reverse the order.
