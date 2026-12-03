@@ -1,92 +1,92 @@
 # RecipeFinder
 
-Addon de World of Warcraft **Forever** (cliente `_forever_`, Interface `16001`) para ver las recetas de profesión que te faltan y **dónde se consiguen**, sin tener que ir a Wowhead.
+A World of Warcraft **Forever** addon (client `_forever_`, Interface `16001`) that shows the profession recipes you are missing and **where to get them**, without having to look them up on Wowhead.
 
-## Qué hace
+## What it does
 
-### Ventana de recetas (`/rfinder`, o clic izquierdo en el icono del minimapa)
-- Una **pestaña con el icono** de cada profesión de tu personaje en el borde derecho de la ventana, como en las profesiones del juego (al pasar el ratón: nombre y nivel). Arriba a la izquierda se ve la profesión activa y tu nivel.
-- **Ver la lista de otro personaje**: el título de la ventana ("RecipeFinder - Personaje") es un desplegable con tus personajes guardados, con el color de su clase y los iconos de sus profesiones. Al elegir uno, las pestañas, la lista, los niveles, "Puedo aprenderla ya" y "Mostrar ya aprendidas" pasan a ser los suyos. Sus datos son los guardados la última vez que entraste con él (abre la ventana de sus profesiones para que la detección de conocidas sea completa).
-- **Otras profesiones**: la pestaña del libro, encima de la tuerca, abre un desplegable con las profesiones que no tienes. Al elegir una ves todas sus recetas (con el nivel en rojo, porque no la tienes) y la pestaña toma su icono; arriba pone "(no aprendida)". Pulsa una de tus profesiones para volver.
-- Lista de las recetas que **aún no conoces** (con el nombre corto: sin "Fórmula:", "Receta:"… ni "encantar"), con el nivel requerido en verde si ya puedes aprenderla o en rojo si no.
-- Cabecera de columnas (**Nombre**, **Fuente**, **Nivel**): clic en una para ordenar la lista por ella y otro clic para invertir el orden. La activa va en blanco con una flecha y se recuerda. Por defecto, por nivel requerido.
-- Iconos en cada fila con las formas de conseguirla. Al pasar el ratón por un icono se explica qué significa:
-  - Bolsa: botín de mobs (se puede comerciar)
-  - Calavera: botín que se liga al recogerlo
-  - "!": recompensa de misión
-  - Bolsa de mercader: vendedor
-  - Libro: instructor
-  - Caja: cofre u objeto del mundo (los cofres genéricos se agrupan por nombre)
-  - Regalo: contenedor que se abre desde la bolsa (cajas, sacos, alijos…)
-- **Buscador** por nombre y **desplegable de filtros** por categoría (Botín, Cofre / objeto, Contenedor, Misión, Vendedor, Instructor; todas activas por defecto). Encima del botón de filtros, la casilla **Mostrar ya aprendidas** añade a la lista las recetas que ya conoces, en gris y con una marca verde (se recuerda).
-- Casilla **Puedo aprenderla ya** debajo de la lista, a la derecha: oculta las recetas que piden más nivel del que tienes ahora (se recuerda). No se aplica al ver una profesión que no tienes.
-- Tooltip de la receta al mantener **Mayúsculas** sobre una fila (configurable); aparece fuera de la ventana para no tapar el detalle. Mayúsculas + clic enlaza la receta en el chat.
-- Al pasar el ratón por el **nombre de la receta** (arriba del detalle) se ve qué hace: el efecto del encantamiento o el objeto que fabrica. Mayúsculas + clic la enlaza en el chat.
-- **Detalle** de la receta seleccionada, por secciones. Clic en el título de una sección (+/-) para plegarla o desplegarla; se recuerda para todas las recetas y entre sesiones:
-  - Mobs que la sueltan, con nivel, rango (élite, jefe…), probabilidad y ubicación.
-  - Drops mundiales: lista de mobs ordenada por probabilidad, de 20 en 20 ("Mostrar 20 más").
-  - Cofres y objetos del mundo, con su probabilidad y ubicación clicable (si están en varios sitios, se indica cuántos).
-  - Contenedores que la pueden dar al abrirlos.
-  - Vendedores (indicando si tienen stock limitado), misiones (con quién las da) e instructores (con el coste).
-  - Cada fuente es una **fila**: nombre a la izquierda (nivel y rango en gris), probabilidad en dorado a la derecha y, debajo, la ubicación con un icono de mapa. Las filas alternan el fondo para distinguirlas.
-  - Si la fila tiene ubicación, **clic en cualquier parte de ella** abre el mapa en la zona y pone un marcador (con TomTom si está instalado, o el marcador del juego). Si el NPC o cofre aparece en varios sitios, se usa **el más cercano a ti**.
+### Recipe window (`/rfinder`, or left-click the minimap icon)
+- A **tab with the icon** of each of your character's professions on the right edge of the window, like the game's profession tabs (hover for name and skill). The active profession and your skill are shown at the top left.
+- **View another character's list**: the window title ("RecipeFinder - Character") is a dropdown with your saved characters, in their class color and with their profession icons. Pick one and the tabs, list, skill levels, "Can learn now" and "Show learned" switch to theirs. Their data is what was saved the last time you logged in with them (open their profession windows for complete known-recipe detection).
+- **Other professions**: the book tab above the gear opens a dropdown with the professions you don't have. Pick one to see all of its recipes (skill in red, since you don't have it); the tab takes its icon and the header says "(not learned)". Click one of your professions to go back.
+- List of the recipes you **don't know yet** (short names: no "Formula:", "Recipe:"… or "Enchant"), with the required skill in green if you can already learn it or in red if not.
+- Column headers (**Name**, **Source**, **Skill**): click one to sort by it, click again to reverse the order. The active one is white with an arrow, and it is remembered. Default: by required skill.
+- Icons on each row for the ways to get the recipe. Hover an icon for an explanation:
+  - Bag: mob loot (tradeable)
+  - Skull: loot that binds when picked up
+  - "!": quest reward
+  - Merchant bag: vendor
+  - Book: trainer
+  - Crate: chest or world object (generic chests are grouped by name)
+  - Gift: container opened from your bags (boxes, sacks, caches…)
+- **Search box** by name and **filter dropdown** by category (Loot, Chest / object, Container, Quest, Vendor, Trainer; all on by default). Above the filter button, the **Show learned** checkbox adds the recipes you already know to the list, greyed out with a green check (remembered).
+- **Can learn now** checkbox under the list, on the right: hides recipes that need more skill than you have now (remembered). Not applied when viewing a profession you don't have.
+- Recipe tooltip when holding **Shift** over a row (configurable); it appears outside the window so it doesn't cover the details. Shift + click links the recipe in chat.
+- Hovering the **recipe name** (top of the details) shows what it does: the enchantment's effect or the item it makes. Shift + click links it in chat.
+- **Details** of the selected recipe, in sections. Click a section title (+/-) to collapse or expand it; this is remembered for all recipes and between sessions:
+  - Mobs that drop it, with level, rank (elite, boss…), drop chance and location.
+  - World drops: list of mobs sorted by chance, 20 at a time ("Show 20 more").
+  - Chests and world objects, with chance and clickable location (if they are in several places, how many).
+  - Containers that can give it when opened.
+  - Vendors (noting limited stock), quests (with who gives them) and trainers (with the cost).
+  - Each source is a **row**: name on the left (level and rank in grey), chance in gold on the right and the location below with a map icon. Rows alternate background to tell them apart.
+  - If the row has a location, **clicking anywhere on it** opens the map on that zone and sets a waypoint (with TomTom if installed, or the game's own waypoint). If the NPC or chest appears in several places, **the one closest to you** is used.
 
-### Avisos fuera de la ventana
-- **Tooltip de los mobs**: "Suelta recetas que te faltan:" con cada receta y su probabilidad.
-- **Placas de nombre**: icono de pergamino junto a los enemigos que sueltan recetas que te faltan.
-- **Tooltip de los objetos de receta**: de dónde se consigue y **a qué personajes les falta** ("Le falta a: Fulano (150), Mengano (80)"), con el color de su clase y su nivel de profesión en verde si ya pueden aprenderla o en rojo si no. "Le falta a:" va en rojo. Debajo, **quién la conoce ya** ("Ya la conocen: Zutano"), en verde. Funciona también con las **recetas nuevas de Forever** que no están en los datos de vanilla: se reconocen por ser objetos de tipo receta (la profesión sale de su tipo) y se sabe si las conoces por el "Ya aprendido" del tooltip del juego o por el nombre guardado al abrir la ventana de la profesión.
-- **Vendedores y casa de subastas**: un **!** sobre las recetas que faltan: amarillo si te falta a ti, azul si sólo le falta a otro de tus personajes. Al abrir un vendedor, el chat lista sus recetas que os faltan, con el stock si es limitado.
+### Alerts outside the window
+- **Mob tooltips**: "Drops recipes you are missing:" with each recipe and its chance.
+- **Nameplates**: a scroll icon next to enemies that drop recipes you are missing.
+- **Recipe item tooltips**: where to get it and **which characters are missing it** ("Missing for: Alice (150), Bob (80)"), in their class color, with their profession skill in green if they can already learn it or in red if not. "Missing for:" is red. Below, **who already knows it** ("Known by: Carol"), in green. This also works for **new Forever recipes** that aren't in the vanilla data: they are recognized as Recipe-class items (the profession comes from the item subclass), and whether you know them comes from the game tooltip's "Already known" line or from the name saved when opening the profession window.
+- **Vendors and auction house**: a **!** on missing recipes: yellow if you are missing it, blue if only another of your characters is. When you open a vendor, chat lists its recipes your characters are missing, with the stock if limited.
 
-Para saber qué les falta a tus otros personajes, cada uno guarda sus profesiones y recetas al conectarse: **entra una vez con cada personaje** (y abre la ventana de sus profesiones si quieres la detección completa). Sólo se cuentan los personajes del mismo reino y facción.
+To know what your other characters are missing, each one saves its professions and recipes when it logs in: **log in once with each character** (and open their profession windows for complete detection). Only characters on the same realm and faction are counted.
 
-Los drops mundiales (recetas que sueltan más de 20 mobs) no se avisan en mobs ni placas, para no llenar de avisos todo el juego.
+World drops (recipes dropped by more than 20 mobs) are not flagged on mobs or nameplates, so the whole game isn't covered in alerts.
 
-### Opciones
-En la **pestaña de la tuerca** (abajo del todo en el lateral derecho de la ventana) y también en **Opciones → AddOns → RecipeFinder** del juego. Se guardan para todos tus personajes.
+### Options
+In the **gear tab** (at the bottom of the right edge of the window) and also in the game's **Options → AddOns → RecipeFinder**. Shared by all your characters.
 
-| Opción | Por defecto |
+| Option | Default |
 |---|---|
-| Icono en el minimapa | Sí |
-| Icono en placas de enemigos | Sí |
-| Avisos en el tooltip de los mobs | Sí |
-| Avisos en el tooltip de las recetas | Sí |
-| Decir a qué personajes les falta una receta | Sí |
-| Decir qué personajes ya conocen una receta | Sí |
-| Marcar recetas en vendedores y subasta | Sí |
-| Avisar en el chat al abrir un vendedor | Sí |
-| Tooltip de la lista sólo con Mayúsculas | Sí |
-| Mostrar vendedores y misiones de la otra facción | No |
+| Minimap icon | Yes |
+| Icon on enemy nameplates | Yes |
+| Alerts in mob tooltips | Yes |
+| Alerts in recipe tooltips | Yes |
+| Show which characters are missing a recipe | Yes |
+| Show which characters already know a recipe | Yes |
+| Mark recipes at vendors and the auction house | Yes |
+| Chat alert when opening a vendor | Yes |
+| List tooltip only with Shift | Yes |
+| Show vendors and quests of the other faction | No |
 
-### Comandos
-| Comando | Qué hace |
+### Commands
+| Command | What it does |
 |---|---|
-| `/rfinder` o `/recipefinder` | Abre/cierra la ventana |
-| `/rfinder options` | Abre la pestaña de opciones |
-| `/rfinder target` | Lista las recetas que suelta el mob seleccionado |
-| `/rfinder plates` | Activa/desactiva el icono en las placas |
-| `/rfinder debug` | Diagnóstico: versión, facción, profesiones y recetas conocidas por método (hechizo, caché, objeto, nombre) |
+| `/rfinder` or `/recipefinder` | Opens/closes the window |
+| `/rfinder options` | Opens the options tab |
+| `/rfinder target` | Lists the recipes dropped by your target |
+| `/rfinder plates` | Toggles the nameplate icon |
+| `/rfinder debug` | Diagnostics: version, faction, professions and known recipes by method (spell, cache, item, name) |
 
-## De dónde salen los datos
+## Where the data comes from
 
-El juego dice qué recetas conoces, pero **no** quién suelta cada una. Esa información va dentro del addon (`Data/`), generada con un script a partir de bases de datos de servidores de la comunidad:
+The game tells you which recipes you know, but **not** who drops each one. That information ships inside the addon (`Data/`), generated by a script from community server databases:
 
-- **[CMaNGOS Classic-DB](https://github.com/cmangos/classic-db)** (GPL v3): objetos de receta, tablas de botín con probabilidades (mobs, contenedores y cofres), vendedores, misiones (también las que enseñan la receta directamente), instructores y posiciones de NPC y cofres.
-- **[QuestieDB](https://github.com/Questie/QuestieDB)** (GPL v3), versión Forever, **en prueba**: recetas nuevas de Forever que no existen en vanilla (vendedores, mobs, cofres, contenedores y misiones de Forever) y fuentes nuevas de Forever para recetas que ya teníamos. No trae probabilidades de botín, ni nivel de profesión (el addon lo lee del tooltip), ni instructores. Va en un archivo aparte (`Data/Questie.lua`) que sólo añade cosas a los datos de CMaNGOS sin quitar ni cambiar nada.
-- **[AzerothCore](https://github.com/azerothcore/azerothcore-wotlk)** (AGPL v3): `factiontemplate_dbc` (plantillas de facción, para saber si un NPC es de Alianza, de Horda o neutral) y `creature_template_locale`, `gameobject_template_locale` y `quest_template_locale` (nombres traducidos).
+- **[CMaNGOS Classic-DB](https://github.com/cmangos/classic-db)** (GPL v3): recipe items, loot tables with drop chances (mobs, containers and chests), vendors, quests (including those that teach the recipe directly), trainers, and NPC and chest positions.
+- **[QuestieDB](https://github.com/Questie/QuestieDB)** (GPL v3), Forever version, **trial**: new Forever recipes that don't exist in vanilla (Forever vendors, mobs, chests, containers and quests) and new Forever sources for recipes we already had. It has no drop chances, no profession skill (the addon reads it from the tooltip) and no trainers. It lives in a separate file (`Data/Questie.lua`) that only adds to the CMaNGOS data without removing or changing anything.
+- **[AzerothCore](https://github.com/azerothcore/azerothcore-wotlk)** (AGPL v3): `factiontemplate_dbc` (faction templates, to know whether an NPC is Alliance, Horde or neutral) and `creature_template_locale`, `gameobject_template_locale` and `quest_template_locale` (translated names).
 
-Son datos de **vanilla (1.12)**. Forever ha cambiado algunas cosas, así que el addon prefiere lo que dice el propio juego cuando puede:
+This is **vanilla (1.12)** data. Forever has changed some things, so the addon prefers what the game itself says whenever it can:
 
-- **Nivel de profesión requerido**: se lee del tooltip del objeto de receta y de la ventana del instructor (al abrirla), y se guarda.
-- **Fuentes aprendidas en el juego**: cuando te cae una receta de un mob, de un cofre, de algo que abres de la bolsa o pescando, la ves en un vendedor o es recompensa de una misión, se guarda de dónde sale y dónde estabas (`RecipeFinderDB.seen`, común a todos tus personajes). Se mezcla con los datos: así aparecen en la lista las **recetas nuevas de Forever** y se añaden fuentes que vanilla no tenía, con su ubicación clicable, sus filtros y los avisos en mobs, placas y tooltips. Estas fuentes no llevan probabilidad. Además, al abrir la ventana de una profesión, las recetas que conoces y no están en los datos (nuevas de Forever) se añaden a la lista como **ya aprendidas** (visibles con "Mostrar ya aprendidas") con "Fuente desconocida"; a tus otros personajes con esa profesión les salen como pendientes. Si luego ves el objeto de esa receta (vendedor, botín), se junta con ella por el nombre de lo que enseña.
-- **Recetas conocidas**: se consulta al juego (`IsPlayerSpell`) y, al abrir la ventana de cada profesión, se guarda de cada receta su hechizo, el objeto que fabrica y su nombre. También se guarda qué objetos de receta marca el juego como "Ya aprendido" al ver su tooltip (o en el vendedor y la subasta). Una receta cuenta como conocida si coincide cualquiera de ellos, así se detectan también las que Forever ha cambiado o renombrado. **Abre una vez la ventana de cada profesión** para que la detección sea completa.
-- **Nombres**: los de recetas, contenedores y profesiones salen traducidos del juego. Los de NPC, cofres y misiones vienen traducidos de AzerothCore en un archivo por idioma (`Data/Locale_xxXX.lua`: alemán, español, francés, coreano, ruso, chino simplificado y tradicional). Cada uno sólo actúa con el cliente en su idioma y sólo guarda los nombres que cambian respecto al inglés. Con otros idiomas (p. ej. portugués o italiano) salen en inglés. Además, al ver un NPC (ratón encima, objetivo o placa) se guarda el nombre que da el juego, que manda sobre el de los datos.
-- **Facción del personaje**: se filtra lo que tu facción no puede usar (vendedores y misiones de la otra).
+- **Required profession skill**: read from the recipe item's tooltip and from the trainer window (when opened), and saved.
+- **Sources learned in game**: when a recipe drops from a mob, a chest, something you open from your bags or fishing, when you see it at a vendor or get it as a quest reward, the addon saves where it came from and where you were (`RecipeFinderDB.seen`, shared by all your characters). This is merged into the data: that's how **new Forever recipes** show up in the list and how sources vanilla didn't have get added, with clickable location, filters and alerts on mobs, nameplates and tooltips. These sources have no drop chance. Also, when you open a profession window, the recipes you know that aren't in the data (new in Forever) are added to the list as **already learned** (visible with "Show learned") with "Unknown source"; your other characters with that profession see them as missing. If you later see that recipe's item (vendor, loot), they are merged by the name of what it teaches.
+- **Known recipes**: the game is asked (`IsPlayerSpell`) and, when each profession window is opened, each recipe's spell, crafted item and name are saved. Recipe items the game marks as "Already known" in their tooltip (or at the vendor and auction house) are saved too. A recipe counts as known if any of these match, so recipes Forever changed or renamed are detected as well. **Open each profession window once** for complete detection.
+- **Names**: recipe, container and profession names come translated from the game. NPC, chest and quest names come translated from AzerothCore in one file per language (`Data/Locale_xxXX.lua`: German, Spanish, French, Korean, Russian, Simplified and Traditional Chinese). Each one only acts with the client in its language and only stores the names that differ from English. With other languages (e.g. Portuguese or Italian) they show in English. In addition, when you see an NPC (mouseover, target or nameplate) the name the game gives is saved and takes precedence over the data.
+- **Character faction**: what your faction can't use is filtered out (vendors and quests of the other faction).
 
-### Regenerar los datos
-Requiere Node.js. El volcado y la tabla de facciones se descargan en `tools/cache/` (ignorado por git):
+### Regenerating the data
+Requires Node.js. The dump and the faction table are downloaded into `tools/cache/` (ignored by git):
 
 ```
-tools/cache/ClassicDB.sql            (ClassicDB_1_12_1_z2815.sql.gz descomprimido)
+tools/cache/ClassicDB.sql            (ClassicDB_1_12_1_z2815.sql.gz, decompressed)
 tools/cache/factiontemplate_dbc.sql
 tools/cache/creature_template_locale.sql     (AzerothCore, data/sql/base/db_world/)
 tools/cache/gameobject_template_locale.sql
@@ -97,100 +97,101 @@ tools/cache/quest_template_locale.sql
 node tools/build-data.js
 ```
 
-Genera `Data/Recipes.lua` (recetas, NPC, misiones, cofres y contenedores) `Data/WorldDrops.lua` (mobs de cada drop mundial) y `Data/Locale_*.lua` (nombres traducidos por idioma; si faltan las tablas de traducción, se generan vacíos).
+Generates `Data/Recipes.lua` (recipes, NPCs, quests, chests and containers), `Data/WorldDrops.lua` (mobs of each world drop) and `Data/Locale_*.lua` (translated names per language; if the translation tables are missing, they are generated empty).
 
-Datos de QuestieDB (prueba). Necesita el addon QuestieDB instalado junto a este (o la ruta a su `QuestieDB_Forever.toc` como argumento) y ejecutarse **después** de `build-data.js`, porque sólo añade lo que falta en `Data/Recipes.lua`:
+QuestieDB data (trial). Needs the QuestieDB addon installed next to this one (or the path to its `QuestieDB_Forever.toc` as an argument) and must run **after** `build-data.js`, because it only adds what is missing from `Data/Recipes.lua`:
 
 ```
 node tools/build-questie.js
 ```
 
-Genera `Data/Questie.lua`. Para quitar la prueba basta con borrar su línea del `.toc`.
+Generates `Data/Questie.lua`. To remove the trial, just delete its line from the `.toc`.
 
-## Estructura
+## Layout
 
 ```
-RecipeFinder.toc        Manifiesto: versión del juego y archivos a cargar
-Core.lua                Arranque, profesiones, recetas conocidas, facción,
-                        nivel requerido real, opciones y comandos
-Locales/enUS.lua        Textos de la interfaz en inglés (base para cualquier idioma)
-Locales/esES.lua        Textos en español (sólo con el cliente en español)
-Data/Recipes.lua        Recetas, NPC, misiones, cofres y contenedores (GENERADO)
-Data/WorldDrops.lua     Mobs de los drops mundiales (GENERADO)
-Data/Questie.lua        PRUEBA: recetas y fuentes de Forever sacadas de QuestieDB (GENERADO)
-Data/Locale_*.lua       Nombres traducidos de NPC, cofres y misiones, uno por idioma (GENERADO)
-Modules/Location.lua    Coordenadas del servidor -> zona (x, y) de NPC y cofres; mapa y marcadores
-Modules/Tooltip.lua     Líneas en los tooltips de mobs y de recetas
-Modules/Nameplates.lua  Icono en las placas de nombre
-Modules/Options.lua     Página de opciones (ventana y menú del juego)
-Modules/Shops.lua       Marcas y avisos en el vendedor y la casa de subastas
-Modules/Learn.lua       Apunta de dónde salen las recetas que ves en el juego (botín, vendedores, misiones)
-Modules/Minimap.lua     Botón del minimapa
-Modules/Browser.lua     Ventana principal: lista, filtros y detalle
-tools/sqldump.js        Lector de volcados SQL
-tools/build-data.js     Generador de Data/
-tools/questie.js        Lector de la base de datos de QuestieDB (CBOR dentro de su .toc)
-tools/build-questie.js  Generador de Data/Questie.lua (prueba)
+RecipeFinder.toc        Manifest: game version and files to load
+Core.lua                Startup, professions, known recipes, faction,
+                        real required skill, options and commands
+Locales/enUS.lua        English UI strings (base for every language)
+Locales/esES.lua        Spanish UI strings (only with a Spanish client)
+Data/Recipes.lua        Recipes, NPCs, quests, chests and containers (GENERATED)
+Data/WorldDrops.lua     World drop mobs (GENERATED)
+Data/Questie.lua        TRIAL: Forever recipes and sources from QuestieDB (GENERATED)
+Data/Locale_*.lua       Translated NPC, chest and quest names, one per language (GENERATED)
+Modules/Location.lua    Server coordinates -> zone (x, y) for NPCs and chests; map and waypoints
+Modules/Tooltip.lua     Lines in mob and recipe tooltips
+Modules/Nameplates.lua  Nameplate icon
+Modules/Options.lua     Options page (window and game menu)
+Modules/Shops.lua       Marks and alerts at vendors and the auction house
+Modules/Learn.lua       Records where the recipes you see in game come from (loot, vendors, quests)
+Modules/Minimap.lua     Minimap button
+Modules/Browser.lua     Main window: list, filters and details
+tools/sqldump.js        SQL dump reader
+tools/build-data.js     Data/ generator
+tools/questie.js        QuestieDB database reader (CBOR inside its .toc)
+tools/build-questie.js  Data/Questie.lua generator (trial)
 ```
 
-## Limitaciones conocidas
-- Recetas de QuestieDB (prueba): sin probabilidad de botín; el nivel de profesión aparece como 0 hasta que el juego tiene el objeto en caché y el addon lo lee de su tooltip. Los NPC de mazmorra se señalan en la entrada de la mazmorra. Los nombres de los NPC nuevos de Forever salen en inglés.
-- Las fuentes aprendidas en el juego sólo incluyen lo que veis tus personajes y no tienen probabilidad. El nombre de los cofres nuevos se toma del último tooltip de objeto del mundo que viste antes de abrirlo.
-- 51 recetas no aparecen como botín, venta, misión ni instructor en los datos: se dejan fuera de la lista porque probablemente no se pueden conseguir.
-- Algunas recetas salen de cofres genéricos o cajas fuertes que dan de todo con probabilidad muy baja.
-- Si Forever ha cambiado drops, vendedores o recetas respecto a vanilla, los datos no lo reflejan.
-- En alemán, español y francés unos 480 NPC no tienen traducción en los datos y salen en inglés hasta que los veas en el juego. En coreano las misiones salen en inglés.
-- Los textos del propio addon están en español y en inglés; con el cliente en otro idioma salen en inglés. La salida de `/rfinder debug` está sólo en español.
-- La ubicación más cercana se calcula al mostrar el detalle; si te mueves mucho, vuelve a seleccionar la receta para actualizarla.
-- Las marcas de la subasta usan la ventana clásica de la casa de subastas; si Forever o otro addon la sustituye, sólo queda el aviso del tooltip.
-- Los cofres que no aparecen en ningún sitio del mundo (sólo existen como plantilla en los datos) no se cuentan como origen.
+## Known limitations
+- QuestieDB recipes (trial): no drop chance; the profession skill shows as 0 until the game has the item cached and the addon reads it from its tooltip. Dungeon NPCs are pointed at the dungeon entrance. Names of new Forever NPCs are in English.
+- Sources learned in game only include what your characters see, and have no drop chance. The name of new chests is taken from the last world-object tooltip you saw before opening it.
+- 51 recipes don't appear as loot, vendor item, quest reward or trainer recipe in the data: they are left out of the list because they probably can't be obtained.
+- Some recipes come from generic chests or lockboxes that give anything at a very low chance.
+- If Forever has changed drops, vendors or recipes compared to vanilla, the data doesn't reflect it.
+- In German, Spanish and French about 480 NPCs have no translation in the data and show in English until you see them in game. In Korean, quests show in English.
+- The addon's own strings are in Spanish and English; with a client in any other language they show in English. The `/rfinder debug` output is Spanish only.
+- The closest location is computed when the details are shown; if you move a lot, select the recipe again to update it.
+- Auction house marks use the classic auction house window; if Forever or another addon replaces it, only the tooltip alert remains.
+- Chests that don't spawn anywhere in the world (they only exist as a template in the data) aren't counted as a source.
 
-## Historial
-- **Prueba con datos de QuestieDB**: 879 recetas nuevas de Forever con su fuente (vendedores, mobs, cofres, contenedores, misiones) y 95 fuentes nuevas de Forever en 39 recetas que ya había; 346 NPC más con su posición (los de mazmorra, en la entrada). Los datos de CMaNGOS siguen igual: lo de Questie va aparte en `Data/Questie.lua`.
-- **Ordenar por columnas**: clic en Nombre, Fuente o Nivel para ordenar la lista; otro clic invierte el orden.
-- **Corregido**: error con los "valores secretos" de Forever (p. ej. el tooltip del minimapa): el addon ya no intenta comparar textos del juego protegidos.
-- **Corregido**: la ventana de profesiones de Forever usa la API moderna (`C_TradeSkillUI`), así que el addon no llegaba a leerla. Ahora sí: se guardan las recetas conocidas al abrirla y aparecen las de Forever ya aprendidas.
-- **Recetas de Forever ya aprendidas**: se leen de la ventana de la profesión y aparecen en la lista (con "Mostrar ya aprendidas") con fuente desconocida; se juntan con la receta vista si luego la encuentras.
-- **Aprende de lo que ves**: guarda de dónde salen las recetas que saqueas (mobs, cofres, contenedores, pesca), ves en vendedores o recibes de misiones, y las añade a la lista y al detalle. Las recetas nuevas de Forever aparecen así en la ventana.
-- **Recetas nuevas de Forever** (las que no existen en vanilla) en los avisos "Le falta a:" / "Ya la conocen:" y en las marcas de vendedor y subasta. Detección de recetas conocidas también por el "Ya aprendido" del tooltip del juego. "Le falta a:" en rojo.
-- Las recetas conocidas de cada personaje se guardan también al detectar sus profesiones (no sólo al entrar y salir), por si al entrar el juego aún no las había dado.
-- **"Ya la conocen:"** en el tooltip de las recetas, con tus personajes que ya la tienen aprendida (opción para quitarlo). El tooltip del título de la ventana sale ahora por encima.
-- **Corregido**: las profesiones de cada personaje no se guardaban, así que los demás personajes no salían en el desplegable ni en "Le falta a:". También se guarda ya el personaje con su reino (antes quedaba como "Nombre-").
-- Corregido un error al abrir la lista de personajes si alguno se había guardado sin el nombre del reino.
-- **Ver la lista de otro personaje** desde el título de la ventana.
-- **Puedo aprenderla ya**: casilla bajo la lista para ver sólo las recetas que tu nivel de profesión actual permite aprender.
-- **Interfaz en inglés**: los textos del addon salen en inglés con cualquier cliente que no esté en español (antes salían siempre en español).
-- **Nombres traducidos a todos los idiomas** con datos en AzerothCore: alemán, francés, coreano, ruso y chino (simplificado y tradicional), además del español. Un archivo por idioma (100-190 KB); sólo actúa el del idioma del cliente.
-- **Nombres en español** de NPC (3381 de 3866), cofres y misiones, a partir de AzerothCore; archivo de 105 KB que sólo se carga con el cliente en español. El addon también aprende el nombre que da el juego al ver cada NPC.
-- **Cabecera de columnas** en la lista: Nombre, Fuente y Nivel (la ventana crece un poco para que quepa).
-- **Detalle más legible**: cada fuente en su propia fila con fondo alterno, la probabilidad alineada a la derecha en dorado y la ubicación debajo con icono de mapa; toda la fila es clicable.
-- **Otras profesiones**: pestaña con un libro encima de la tuerca; abre un desplegable con las profesiones que no tienes para ver sus recetas.
-- La casilla **Mostrar ya aprendidas** pasa encima del botón de filtros.
-- La casilla **Mostrar ya aprendidas** sale del desplegable de filtros y pasa a la barra de arriba, junto al botón de filtros, para que esté siempre a la vista.
-- **Avisos en vendedor y subasta**: marca **!** en las recetas que te faltan a ti o a tus otros personajes, resumen en el chat al abrir un vendedor y "Le falta a:" en el tooltip de las recetas. Cada personaje guarda sus profesiones al conectarse. Tres opciones nuevas.
-- **Tooltip en el nombre de la receta** del detalle: qué hace el encantamiento o qué fabrica.
-- **Nombres más legibles en la lista**: sin el prefijo común de la profesión, y los iconos pegados al nivel para dejar más sitio al nombre.
-- **Mostrar ya aprendidas**: casilla en el desplegable de filtros para ver también las recetas que ya conoces.
-- **Nueva maquetación**: lista y detalle en dos paneles del mismo tamaño con marco; las opciones pasan a una pestaña con una tuerca bajo las de profesión (se quitan los botones Recetas/Opciones de arriba).
-- Pestañas ordenadas: primero las profesiones principales y después las secundarias.
-- Pestañas de profesión más grandes (48 px); "Buscar" como texto de ayuda dentro del buscador.
-- **Pestañas de profesión** con icono en el lateral derecho de la ventana.
-- **Secciones plegables** en el detalle: el título es un botón con fondo azul oscuro (se ilumina al pasar el ratón); clic para plegar o desplegar al instante; se guarda.
-- **Ubicación más cercana**: NPC y cofres con varias apariciones llevan a la más cercana al jugador; los cofres indican cuántos sitios hay en el mundo y ya no salen cofres sin aparición ("ubicación desconocida").
-- **Detalle por secciones**: cada fuente con su icono, título en dorado y línea separadora; varios vendedores o misiones van bajo una sola cabecera.
-- **Fondo más oscuro** en el desplegable de filtros y en los tooltips de los iconos y enlaces de la ventana.
-- **Recetas sin origen**: ahora se leen cofres y objetos del mundo (con ubicación clicable), contenedores que se abren desde la bolsa y misiones que enseñan la receta directamente. Dos categorías y filtros nuevos.
-- **Detección de recetas conocidas más robusta**: también por objeto fabricado y por nombre; `/rfinder debug` muestra qué método detecta cada una.
-- **Recetas de instructor** y categorías con iconos del juego, desplegable de filtros y descripción al pasar el ratón por cada icono.
-- **Nivel requerido real** leído del juego (Forever cambia muchos respecto a vanilla).
-- **Filtro por facción** de vendedores y misiones.
-- **Opciones** en pestaña propia y en el menú del juego; **botón del minimapa**.
-- **Icono en placas de nombre** de enemigos.
-- **Ubicaciones clicables** con marcador en el mapa (mobs, vendedores, quien da la misión); detección de ciudades.
-- **Drops mundiales** paginados de 20 en 20.
-- **Ventana** con lista, buscador y detalle.
-- **Tooltips** en mobs y objetos de receta; detección de profesiones y recetas conocidas.
-- **Generador de datos** a partir de CMaNGOS Classic-DB.
+## Changelog
+- **README in English.**
+- **QuestieDB data trial**: 879 new Forever recipes with their source (vendors, mobs, chests, containers, quests) and 95 new Forever sources on 39 existing recipes; 346 more NPCs with their position (dungeon ones at the entrance). The CMaNGOS data is unchanged: the Questie data is kept separately in `Data/Questie.lua`.
+- **Sort by column**: click Name, Source or Skill to sort the list; click again to reverse the order.
+- **Fixed**: error with Forever's "secret values" (e.g. the minimap tooltip): the addon no longer tries to compare protected game text.
+- **Fixed**: Forever's profession window uses the modern API (`C_TradeSkillUI`), so the addon couldn't read it. Now it does: known recipes are saved when it opens, and already-learned Forever recipes show up.
+- **Already-learned Forever recipes**: read from the profession window and shown in the list (with "Show learned") with an unknown source; merged with the seen recipe if you find it later.
+- **Learns from what you see**: saves where the recipes you loot (mobs, chests, containers, fishing), see at vendors or get from quests come from, and adds them to the list and details. That's how new Forever recipes show up in the window.
+- **New Forever recipes** (the ones that don't exist in vanilla) in the "Missing for:" / "Known by:" alerts and in the vendor and auction house marks. Known recipes are also detected through the game tooltip's "Already known". "Missing for:" in red.
+- Each character's known recipes are also saved when its professions are detected (not only on login and logout), in case the game hadn't provided them yet at login.
+- **"Known by:"** in recipe tooltips, with your characters who already know it (option to turn it off). The window title's tooltip now shows above it.
+- **Fixed**: each character's professions weren't saved, so other characters didn't show up in the dropdown or in "Missing for:". The character is now saved with its realm too (before it was stored as "Name-").
+- Fixed an error when opening the character list if one had been saved without the realm name.
+- **View another character's list** from the window title.
+- **Can learn now**: checkbox under the list to see only the recipes your current profession skill allows you to learn.
+- **English UI**: the addon's strings are in English with any client that isn't Spanish (before they were always Spanish).
+- **Translated names in every language** with data in AzerothCore: German, French, Korean, Russian and Chinese (Simplified and Traditional), plus Spanish. One file per language (100-190 KB); only the client's language file acts.
+- **Spanish names** for NPCs (3381 of 3866), chests and quests, from AzerothCore; a 105 KB file only used with a Spanish client. The addon also learns the name the game gives each NPC when you see it.
+- **Column headers** in the list: Name, Source and Skill (the window grows a bit to fit).
+- **More readable details**: each source on its own row with alternating background, the chance right-aligned in gold and the location below with a map icon; the whole row is clickable.
+- **Other professions**: a book tab above the gear; opens a dropdown with the professions you don't have to see their recipes.
+- The **Show learned** checkbox moves above the filter button.
+- The **Show learned** checkbox moves out of the filter dropdown into the top bar, next to the filter button, so it's always visible.
+- **Vendor and auction house alerts**: a **!** on recipes missing for you or your other characters, a chat summary when opening a vendor and "Missing for:" in recipe tooltips. Each character saves its professions on login. Three new options.
+- **Tooltip on the recipe name** in the details: what the enchantment does or what it makes.
+- **More readable names in the list**: without the profession's common prefix, and the icons next to the skill to leave more room for the name.
+- **Show learned**: checkbox in the filter dropdown to also see the recipes you already know.
+- **New layout**: list and details in two framed panels of the same size; options move to a gear tab under the profession tabs (the Recipes/Options buttons at the top are removed).
+- Sorted tabs: primary professions first, then secondary ones.
+- Bigger profession tabs (48 px); "Search" as placeholder text inside the search box.
+- **Profession tabs** with icons on the right edge of the window.
+- **Collapsible sections** in the details: the title is a button with a dark blue background (highlights on hover); click to collapse or expand instantly; remembered.
+- **Closest location**: NPCs and chests with several spawns lead to the one closest to the player; chests show how many places there are in the world, and chests with no spawn ("unknown location") no longer appear.
+- **Details by section**: each source with its icon, gold title and separator line; several vendors or quests go under a single header.
+- **Darker background** in the filter dropdown and in the tooltips of the window's icons and links.
+- **Recipes without a source**: chests and world objects (with clickable location), containers opened from your bags and quests that teach the recipe directly are now read. Two new categories and filters.
+- **More robust known-recipe detection**: also by crafted item and by name; `/rfinder debug` shows which method detects each one.
+- **Trainer recipes** and categories with game icons, filter dropdown and a description when hovering each icon.
+- **Real required skill** read from the game (Forever changes many from vanilla).
+- **Faction filter** for vendors and quests.
+- **Options** in their own tab and in the game menu; **minimap button**.
+- **Icon on enemy nameplates**.
+- **Clickable locations** with a map waypoint (mobs, vendors, quest givers); city detection.
+- **World drops** paginated 20 at a time.
+- **Window** with list, search box and details.
+- **Tooltips** on mobs and recipe items; profession and known-recipe detection.
+- **Data generator** from CMaNGOS Classic-DB.
 
-## Licencia
-Los datos derivan de CMaNGOS Classic-DB (GPL v3), QuestieDB (GPL v3) y AzerothCore (GPL). World of Warcraft y su contenido son propiedad de Blizzard Entertainment.
+## License
+The data is derived from CMaNGOS Classic-DB (GPL v3), QuestieDB (GPL v3) and AzerothCore (GPL). World of Warcraft and its content are the property of Blizzard Entertainment.
