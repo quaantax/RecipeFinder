@@ -168,6 +168,7 @@ tools/build-data.js     Data/Locale_*.lua generator (translated names)
 ## Changelog
 ### 0.1.0 (2026-12-04)
 First release.
+- **License**: the addon is released under the GPL v3 (`LICENSE` file, also included in the release zip).
 
 - **Difficulty colors**: the Skill column is colored like the profession window: red if you can't learn it yet, then orange, yellow, green or grey depending on your skill (grey: it no longer gives points). The details show the four levels where the color changes, e.g. `300 315 330 345`. The ranges come from ForeverDB (2,241 of 2,243 recipes; most read from the Forever client). In the generated data: `colors = { orange, yellow, green, grey }` on recipes.
 - **Search ignores case and accents**: "elixir", "Elixir" and "Élixir" find the same recipes (á, é, í, ó, ú, ü, ç and the like count as their plain letter; ñ stays ñ).
@@ -238,4 +239,12 @@ First release.
 - **Data generator** from CMaNGOS Classic-DB.
 
 ## License
-Recipe data from ForeverDB.net (https://foreverdb.net), GPL v3 with its attribution term: reuse it only with that credit. Positions and quest givers from QuestieDB (GPL v3); Classic drop chances and translated names from CMaNGOS Classic-DB (GPL v3) and AzerothCore (AGPL v3). World of Warcraft and its content are the property of Blizzard Entertainment.
+RecipeFinder is free software, released under the **GNU General Public License v3** (see `LICENSE`): you can use, share and modify it, and anything you distribute based on it must be GPL v3 too, with its source.
+
+The data it ships comes from:
+- **ForeverDB.net** (https://foreverdb.net): recipe data, GPL v3 with its attribution term: reuse it only with the credit "Data from ForeverDB.net" and a link to the site (the addon shows it under the details and in the options).
+- **QuestieDB**: positions of mobs and chests, and quest givers (GPL v3).
+- **CMaNGOS Classic-DB**: Classic drop chances and reputation requirements (GPL v3).
+- **AzerothCore**: translated NPC, chest and quest names in `Data/Locale_*.lua` (AGPL v3; GPL v3 section 13 allows combining them, and those files keep their AGPL v3 terms).
+
+World of Warcraft and its content are the property of Blizzard Entertainment.
