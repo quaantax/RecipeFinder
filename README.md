@@ -125,7 +125,7 @@ Set the version in `## Version:` in `RecipeFinder.toc` and run:
 node tools/package.js
 ```
 
-It writes `dist/RecipeFinder-<version>.zip` with a `RecipeFinder/` folder inside (unzip it into `Interface/AddOns`). It only contains the TOC, the files it loads and `README.md` (and `LICENSE` if there is one), never `tools/`; it stops if the ForeverDB key appears in any packaged file. `dist/` is ignored by git. `CURSEFORGE.md` has the texts to paste on CurseForge (summary, description, changelog and an upload checklist); it is not in the zip.
+It writes `dist/RecipeFinder-<version>.zip` with a `RecipeFinder/` folder inside (unzip it into `Interface/AddOns`). It only contains the TOC, the files it loads and `README.md` (and `LICENSE` if there is one), never `tools/`; it stops if the ForeverDB key appears in any packaged file. `dist/` is ignored by git. `CURSEFORGE.md` has the texts to paste on CurseForge (summary, description, changelog and an upload checklist); it is not in the zip. `media/` has the project logo (512×512, drawn by `tools/logo.ps1`, no game art) and the screenshots for the project page; not in the zip either.
 
 ## Layout
 
@@ -149,6 +149,7 @@ Modules/Browser.lua     Main window: list, filters and details
 tools/foreverdb.js      ForeverDB API client (key, cache, request limit)
 tools/build-foreverdb.js  Data/ForeverDB.lua generator
 tools/package.js        Release zip (dist/RecipeFinder-<version>.zip)
+tools/logo.ps1          Project logo (media/logo.png)
 tools/questie.js        QuestieDB database reader (CBOR inside its .toc)
 tools/questie-places.js QuestieDB positions -> map zone and x, y
 tools/sqldump.js        SQL dump reader

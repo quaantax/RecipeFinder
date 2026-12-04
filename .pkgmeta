@@ -6,3 +6,4 @@ ignore:
   - .editorconfig
   - CURSEFORGE.md
   - dist
+  - media
