@@ -140,7 +140,8 @@ local function AddItemLines(tooltip, itemID)
             tooltip:AddDoubleLine("  " .. L.WORLD_DROP:format(s.minLevel, s.maxLevel),
                 FormatChance(s.chance), 1, 1, 1, 1, 1, 1)
         elseif s.type == "vendor" then
-            tooltip:AddLine("  " .. L.VENDOR .. ": " .. NpcName(s.npc) .. (s.limited and (" " .. L.LIMITED) or ""), 1, 1, 1)
+            tooltip:AddDoubleLine("  " .. L.VENDOR .. ": " .. NpcName(s.npc) .. (s.limited and (" " .. L.LIMITED) or ""),
+                ns.FormatVendorCost(s) or "", 1, 1, 1, 1, 1, 1)
         elseif s.type == "quest" then
             local q = ns.Data.quests[s.quest]
             tooltip:AddLine("  " .. L.QUEST .. ": " .. (q and q.name or s.quest), 1, 1, 1)

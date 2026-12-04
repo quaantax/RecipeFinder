@@ -1,6 +1,8 @@
 # Salida de scripts de generación de datos
 tools/cache/
 tools/out/
+# Zips de las versiones (tools/package.js)
+dist/
 *.tmp
 
 # Editor / SO

@@ -33,7 +33,7 @@ local RANK_NAMES = { [1] = L.RANK_ELITE, [2] = L.RANK_RARE_ELITE, [3] = L.RANK_B
 -- Estado de la ventana: qué filtros hay puestos y qué está seleccionado.
 local state = {
     prof = nil,         -- profesión mostrada ("enchanting"...)
-    search = "",        -- texto del buscador (en minúsculas)
+    search = "",        -- texto del buscador (en minúsculas y sin tildes)
     -- Categorías visibles (el desplegable "Filtros"). Todas activas al empezar.
     filters = { loot = true, quest = true, vendor = true, trainer = true, container = true, object = true },
     selected = nil,     -- itemID de la receta seleccionada
@@ -146,7 +146,7 @@ local function RebuildList()
             and (ns.GetSetting("showKnown") or not ViewKnown(recipe))
             and (not learnableOnly or ns.GetRecipeSkill(recipe) <= rank)
             and PassesFilters(recipe)
-            and (state.search == "" or ns.GetRecipeName(itemID):lower():find(state.search, 1, true))
+            and (state.search == "" or ns.SearchText(ns.GetRecipeName(itemID)):find(state.search, 1, true))
         then
             state.list[#state.list + 1] = itemID
         end
@@ -311,8 +311,17 @@ local function BuildDetailBlocks(itemID)
 
     local rank = ViewProfs()[recipe.prof] or 0
     local skill = ns.GetRecipeSkill(recipe)
-    local skillColor = rank >= skill and "40ff40" or "ff4040"
-    add(("%s %s"):format(ns.GetProfessionName(recipe.prof), ColorText(skillColor, "(" .. skill .. ")")))
+    local skillColor = select(4, ns.GetRecipeDifficulty(recipe, rank))
+    local line = ("%s %s"):format(ns.GetProfessionName(recipe.prof), ColorText(skillColor, "(" .. skill .. ")"))
+    -- Los cuatro niveles en que cambia de color, como en las webs de recetas:
+    -- naranja hasta amarillo, verde y gris (ahí ya no da puntos).
+    local c = recipe.colors
+    if c then
+        local D = ns.DIFFICULTY
+        line = line .. "   " .. ColorText(D.orange[4], skill) .. " " .. ColorText(D.yellow[4], c[2])
+            .. " " .. ColorText(D.green[4], c[3]) .. " " .. ColorText(D.grey[4], c[4])
+    end
+    add(line)
     if recipe.bop then add(ColorText("ffd100", L.BOP)) end
     if ViewKnown(recipe) then add(READY_CHECK_ICON .. " " .. ColorText("40ff40", L.ALREADY_KNOWN)) end
 
@@ -348,7 +357,7 @@ local function BuildDetailBlocks(itemID)
     -- Instructores: todos enseñan lo mismo por el mismo precio, así que
     -- ponemos el coste una vez y luego la lista con sus ubicaciones.
     if #trainers > 0 then
-        local cost = GetCoinTextureString and GetCoinTextureString(trainers[1].cost) or (trainers[1].cost .. " c")
+        local cost = (trainers[1].cost or 0) > 0 and ns.FormatMoney(trainers[1].cost) or nil
         header("trainer", CATEGORIES.trainer.icon, L.TRAINERS, cost)
         for _, s in ipairs(trainers) do
             local name, sub = NpcParts(s.npc)
@@ -390,9 +399,20 @@ local function BuildDetailBlocks(itemID)
                     L.SHOW_MORE:format(math.min(WORLD_PAGE, total - state.worldShown), total - state.worldShown)))
             end
         elseif s.type == "vendor" then
-            if lastType ~= "vendor" then header("vendor", CATEGORIES.vendor.icon, L.VENDORS) end
+            if lastType ~= "vendor" then
+                header("vendor", CATEGORIES.vendor.icon, L.VENDORS)
+                -- Reputación que pide (en verde si ya la tienes, en rojo si no).
+                local repText, hasRep = ns.GetRecipeReputation(recipe, itemID)
+                if repText then add("  " .. ColorText(hasRep and "40ff40" or "ff4040", repText)) end
+            end
+            -- Precio a la derecha; "stock limitado" tras el nivel. Al pasar el
+            -- ratón, los nombres de las monedas u objetos que pide.
             local name, sub = NpcParts(s.npc)
-            entry(Entry(name, sub, s.limited and ColorText("999999", L.LIMITED) or nil, "npc", s.npc))
+            if s.limited then sub = sub .. " " .. ColorText("999999", L.LIMITED) end
+            local e = Entry(name, sub, ns.FormatVendorCost(s), "npc", s.npc)
+            local costNames = ns.GetVendorCostNames(s)
+            if #costNames > 0 then e.chanceTip = L.COST .. ": " .. table.concat(costNames, ", ") end
+            entry(e)
         elseif s.type == "quest" then
             local q = ns.Data.quests[s.quest]
             if lastType ~= "quest" then header("quest", CATEGORIES.quest.icon, L.QUESTS) end
@@ -679,7 +699,9 @@ local function UpdateList()
                 local color = ITEM_QUALITY_COLORS[recipe.quality]
                 row.name:SetText((color and color.hex or "") .. ns.GetRecipeShortName(itemID) .. "|r")
                 row.skill:SetText(skill)
-                row.skill:SetTextColor(rank >= skill and 0.25 or 1, rank >= skill and 1 or 0.25, 0.25)
+                -- Color de dificultad (rojo: aún no puedes aprenderla).
+                local r, g, b = ns.GetRecipeDifficulty(recipe, rank)
+                row.skill:SetTextColor(r, g, b)
             end
             -- Un icono por cada forma de conseguirla, alineados a la derecha.
             local cats = GetCategories(recipe)
@@ -1186,7 +1208,7 @@ local function CreateBrowser()
     search:SetPoint("TOPLEFT", 22, -64)
     search:SetAutoFocus(false)
     search:HookScript("OnTextChanged", function(self)
-        state.search = strtrim(self:GetText()):lower()
+        state.search = ns.SearchText(strtrim(self:GetText()))
         Refresh()
     end)
     search:HookScript("OnEscapePressed", search.ClearFocus)

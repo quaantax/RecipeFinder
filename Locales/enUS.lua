@@ -18,6 +18,8 @@ ns.L = setmetatable({
     KNOWN_BY = "Known by:",
     MERCHANT_HAS = "This vendor has %d recipes your characters are missing:",
     LIMITED_STOCK = "stock: %d",
+    COST = "Cost",
+    REQUIRES_REP = "Requires %s with %s",
 
     -- Ventana
     UNKNOWN_RECIPES = "Recipes to learn",

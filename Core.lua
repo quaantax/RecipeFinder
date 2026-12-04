@@ -41,6 +41,86 @@ function ns.GetProfessionIcon(key)
 end
 
 -- Nombre traducido de una profesión ("enchanting" -> "Encantamiento").
+-- Dinero (en cobre) con los iconos de oro, plata y cobre: "1[o] 50[p]".
+-- Sin GetCoinTextureString en este cliente, así que lo montamos nosotros.
+local COIN_ICONS = {
+    "Interface\\MoneyFrame\\UI-GoldIcon",
+    "Interface\\MoneyFrame\\UI-SilverIcon",
+    "Interface\\MoneyFrame\\UI-CopperIcon",
+}
+function ns.FormatMoney(copper)
+    copper = math.floor(copper or 0)
+    local amounts = { math.floor(copper / 10000), math.floor(copper / 100) % 100, copper % 100 }
+    local parts = {}
+    for i, amount in ipairs(amounts) do
+        if amount > 0 then parts[#parts + 1] = ("%d|T%s:0:0:2:0|t"):format(amount, COIN_ICONS[i]) end
+    end
+    return #parts > 0 and table.concat(parts, " ") or ("0|T%s:0:0:2:0|t"):format(COIN_ICONS[3])
+end
+
+-- Lo que cuesta una receta en un vendedor (fuente "vendor"): dinero
+-- (price, en cobre) y/u otras monedas u objetos (costs = { "currency" o
+-- "item", id, cantidad, ... }), como "45 [icono]". nil si no se sabe.
+function ns.FormatVendorCost(source)
+    local parts = {}
+    if (source.price or 0) > 0 then
+        parts[#parts + 1] = ns.FormatMoney(source.price)
+    end
+    local costs = source.costs or {}
+    for i = 1, #costs, 3 do
+        local kind, id, amount = costs[i], costs[i + 1], costs[i + 2]
+        local icon
+        if kind == "currency" then
+            local info = C_CurrencyInfo and C_CurrencyInfo.GetCurrencyInfo and C_CurrencyInfo.GetCurrencyInfo(id)
+            icon = info and info.iconFileID
+        else
+            icon = (C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(id)) or (GetItemIcon and GetItemIcon(id))
+        end
+        parts[#parts + 1] = icon and ("%d |T%s:0|t"):format(amount, icon) or ("%d x #%d"):format(amount, id)
+    end
+    return #parts > 0 and table.concat(parts, " ") or nil
+end
+
+-- Nombres de las monedas y objetos que pide un vendedor (para el tooltip
+-- de la fila): "45 Merchant's Favor".
+function ns.GetVendorCostNames(source)
+    local lines = {}
+    local costs = source.costs or {}
+    for i = 1, #costs, 3 do
+        local kind, id, amount = costs[i], costs[i + 1], costs[i + 2]
+        local name
+        if kind == "currency" then
+            local info = C_CurrencyInfo and C_CurrencyInfo.GetCurrencyInfo and C_CurrencyInfo.GetCurrencyInfo(id)
+            name = info and info.name
+        else
+            name = ((C_Item and C_Item.GetItemInfo) or GetItemInfo)(id)
+        end
+        lines[#lines + 1] = ("%d %s"):format(amount, name or ("#" .. id))
+    end
+    return lines
+end
+
+-- Reputación que pide una receta: texto ("Honorable con Alba Argenta") y si
+-- este personaje ya la tiene. nil si no pide ninguna.
+function ns.GetRecipeReputation(recipe, itemID)
+    -- Lo que dice el juego (vale también para las recetas nuevas de Forever).
+    local text, met = ns.ReadItemReputation(itemID)
+    if text then return text, met end
+    if not (recipe and recipe.rep) then return nil end
+    local name, standing
+    if C_Reputation and C_Reputation.GetFactionDataByID then
+        local data = C_Reputation.GetFactionDataByID(recipe.rep)
+        if data then name, standing = data.name, data.reaction end
+    end
+    if not name and GetFactionInfoByID then
+        local n, _, s = GetFactionInfoByID(recipe.rep)
+        name, standing = n, s
+    end
+    local rankName = _G["FACTION_STANDING_LABEL" .. recipe.repRank] or tostring(recipe.repRank)
+    local text = ns.L.REQUIRES_REP:format(rankName, name or ("#" .. recipe.rep))
+    return text, (standing or 0) >= recipe.repRank
+end
+
 function ns.GetProfessionName(key)
     return GetSpellName(ns.PROFESSIONS[key]) or key
 end
@@ -82,6 +162,29 @@ ns.BuildNpcIndex = BuildNpcIndex -- (Learn.lua lo rehace al apuntar mobs nuevos)
 function ns.Plain(value)
     if issecretvalue and issecretvalue(value) then return nil end
     return value
+end
+
+-- Texto para buscar: en minúsculas y sin tildes ("Élixir" -> "elixir"), así
+-- da igual cómo lo escribas. string.lower sólo cambia las letras sin tilde,
+-- así que las de Latin-1 (UTF-8 "\195\128".."\195\191") van con una tabla.
+-- La ñ se queda como ñ (en español es otra letra).
+local ACCENTS = {}
+do
+    local groups = {
+        a = { 128, 133, 160, 165 }, c = { 135, 135, 167, 167 }, e = { 136, 139, 168, 171 },
+        i = { 140, 143, 172, 175 }, o = { 146, 150, 178, 182 }, u = { 153, 156, 185, 188 },
+        y = { 157, 157, 189, 189 },
+    }
+    for base, r in pairs(groups) do
+        for code = r[1], r[2] do ACCENTS["\195" .. string.char(code)] = base end
+        for code = r[3], r[4] do ACCENTS["\195" .. string.char(code)] = base end
+    end
+    ACCENTS["\195\152"], ACCENTS["\195\184"] = "o", "o" -- ø
+    ACCENTS["\195\191"] = "y"                           -- ÿ
+    ACCENTS["\195\145"] = "\195\177"                    -- Ñ -> ñ
+end
+function ns.SearchText(text)
+    return ((text or ""):lower():gsub("\195[\128-\191]", ACCENTS))
 end
 
 function ns.GetNpcIDFromGUID(guid)
@@ -742,12 +845,17 @@ local SKILL_PATTERN = ITEM_MIN_SKILL and ITEM_MIN_SKILL
     :gsub("%%%d?%$?d", "(%%d+)")
 
 local scanTooltip
+-- Líneas de texto del tooltip de un objeto y, aparte, si cada una sale en
+-- rojo (lo que el juego pone en rojo es lo que aún no cumples).
 local function GetItemTooltipLines(itemID)
-    local lines = {}
+    local lines, red = {}, {}
+    local function IsRed(r, g, b) return r and r > 0.9 and g < 0.3 and b < 0.3 or false end
     if C_TooltipInfo and C_TooltipInfo.GetItemByID then
         local data = C_TooltipInfo.GetItemByID(itemID)
         for _, line in ipairs(data and data.lines or {}) do
             lines[#lines + 1] = ns.Plain(line.leftText)
+            local color = line.leftColor
+            red[#lines] = color and IsRed(color.r, color.g, color.b) or false
         end
     else
         -- Clientes antiguos: tooltip oculto que rellenamos y leemos línea a línea.
@@ -759,9 +867,27 @@ local function GetItemTooltipLines(itemID)
         for i = 1, scanTooltip:NumLines() do
             local fs = _G["RecipeFinderScanTooltipTextLeft" .. i]
             lines[#lines + 1] = fs and ns.Plain(fs:GetText())
+            red[#lines] = fs and IsRed(fs:GetTextColor()) or false
         end
     end
-    return lines
+    return lines, red
+end
+
+-- "Requiere %s - %s" (texto del juego, ya traducido) -> patrón.
+local REP_PATTERN = ITEM_REQ_REPUTATION and ITEM_REQ_REPUTATION
+    :gsub("([%(%)%.%-%+%?%[%]%^%$])", "%%%1")
+    :gsub("%%%d?%$?s", "(.+)")
+
+-- Reputación que pide un objeto según su tooltip: la línea tal cual
+-- ("Requiere Alba Argenta - Honorable") y si ya la tienes (no sale en rojo).
+-- nil si no pide o si el juego aún no tiene el objeto en caché.
+function ns.ReadItemReputation(itemID)
+    if not (REP_PATTERN and itemID and itemID > 0) then return nil end
+    local lines, red = GetItemTooltipLines(itemID)
+    for i, text in ipairs(lines) do
+        if text and text:match(REP_PATTERN) then return text, not red[i] end
+    end
+    return nil
 end
 
 -- Líneas del tooltip de un objeto del vendedor (índice en su lista). Es el
@@ -861,6 +987,32 @@ function ns.GetRecipeSkill(recipe)
         end
     end
     return recipe.skill
+end
+
+-- Colores de dificultad, como en la ventana de profesiones: rojo si aún no
+-- puedes aprenderla y, si puedes, naranja / amarillo / verde / gris según
+-- cuánto te falta para que deje de dar puntos (recipe.colors = { naranja,
+-- amarillo, verde, gris }, de ForeverDB). Devuelve r, g, b y el color en hex.
+local DIFFICULTY = {
+    red = { 1, 0.1, 0.1, "ff1a1a" },
+    orange = { 1, 0.5, 0.25, "ff8040" },
+    yellow = { 1, 1, 0, "ffff00" },
+    green = { 0.25, 0.75, 0.25, "40bf40" },
+    grey = { 0.5, 0.5, 0.5, "808080" },
+}
+ns.DIFFICULTY = DIFFICULTY
+function ns.GetRecipeDifficulty(recipe, rank)
+    rank = rank or 0
+    local c = recipe.colors
+    local key
+    if rank < ns.GetRecipeSkill(recipe) then key = "red"
+    elseif not c then key = "green" -- sin datos: se puede aprender, sin más
+    elseif rank < c[2] then key = "orange"
+    elseif rank < c[3] then key = "yellow"
+    elseif rank < c[4] then key = "green"
+    else key = "grey" end
+    local d = DIFFICULTY[key]
+    return d[1], d[2], d[3], d[4]
 end
 
 -- Ventana del instructor: cada servicio dice su nivel requerido. Lo

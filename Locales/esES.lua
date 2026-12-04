@@ -19,6 +19,8 @@ local texts = {
     KNOWN_BY = "Ya la conocen:",
     MERCHANT_HAS = "Este vendedor tiene %d recetas que os faltan:",
     LIMITED_STOCK = "stock: %d",
+    COST = "Coste",
+    REQUIRES_REP = "Requiere %s con %s",
 
     -- Ventana
     UNKNOWN_RECIPES = "Recetas por aprender",

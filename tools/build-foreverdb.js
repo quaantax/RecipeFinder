@@ -29,6 +29,9 @@ const OUT = path.join(__dirname, "..", "Data", "ForeverDB.lua");
 // Salen de tools/build-data.js (que las escribe en tools/out/); si no están,
 // se omiten.
 const CLASSIC_RECIPES = path.join(__dirname, "out", "Recipes.lua");
+// Reputación que pide cada receta (ForeverDB no la da): de la base de Classic
+// (CMaNGOS) que descarga tools/build-data.js. Si no está, se omite.
+const CLASSIC_DB = path.join(__dirname, "cache", "ClassicDB.sql");
 const CLASSIC_WORLD = path.join(__dirname, "out", "WorldDrops.lua");
 
 const WORLD_DROP_THRESHOLD = 20; // más mobs que esto: "botín del mundo"
@@ -248,7 +251,8 @@ function fdbSources(s) {
         sources.push({ type: "trainer", npc: placedNpc(t), cost: s.trainerCost || 0 });
     }
     for (const v of bothSides(s.vendors)) {
-        sources.push({ type: "vendor", npc: placedNpc(v), limited: !!v.limitedStock });
+        sources.push({ type: "vendor", npc: placedNpc(v), limited: !!v.limitedStock, price: v.price || 0,
+            costs: (v.costs || []).filter((x) => x.id && x.amount).map((x) => [x.type === "item" ? "item" : "currency", x.id, x.amount]) });
     }
     for (const qq of s.quests || []) {
         if (qq.questId) sources.push({ type: "quest", quest: addQuest(qq.questId, qq) });
@@ -335,6 +339,9 @@ function questieSources(itemID) {
                 product: (r.makes && r.makes.itemId) || 0,
                 prof,
                 skill: s.learnAtSkill || (r.skill && r.skill.orange) || 0,
+                // Colores de dificultad: naranja desde, amarillo, verde y gris.
+                colors: r.skill && r.skill.yellow != null && r.skill.grey != null
+                    ? [r.skill.orange || 0, r.skill.yellow, r.skill.green || r.skill.yellow, r.skill.grey] : null,
             };
             if (!items.length) {
                 // Sólo de instructor: la clave es -hechizo.
@@ -474,6 +481,20 @@ function questieSources(itemID) {
 
     for (const list of worldDrops.values()) list.sort((a, b) => b[1] - a[1]);
 
+    // Reputación que piden las recetas (Classic): facción y rango (4 amistoso,
+    // 5 honorable, 6 reverenciado, 7 exaltado).
+    if (fs.existsSync(CLASSIC_DB)) {
+        const { loadTables } = require("./sqldump.js");
+        let n = 0;
+        for (const it of loadTables(CLASSIC_DB, ["item_template"]).item_template) {
+            const r = it.RequiredReputationFaction > 0 && recipes.get(it.entry);
+            if (r) { r.rep = [it.RequiredReputationFaction, it.RequiredReputationRank]; n++; }
+        }
+        console.log(`Recetas con reputación (Classic): ${n}`);
+    } else {
+        console.log("Sin " + CLASSIC_DB + ": sin requisitos de reputación.");
+    }
+
     // --- Escribir Lua -------------------------------------------------------------
     const str = (s) => JSON.stringify(s);
     const num = (n) => String(Math.round(n * 1000) / 1000);
@@ -485,7 +506,8 @@ function questieSources(itemID) {
     const srcLua = (s) => {
         switch (s.type) {
             case "trainer": return `{ type = "trainer", npc = ${s.npc}, cost = ${s.cost} }`;
-            case "vendor": return `{ type = "vendor", npc = ${s.npc}${s.limited ? ", limited = true" : ""} }`;
+            case "vendor": return `{ type = "vendor", npc = ${s.npc}${s.limited ? ", limited = true" : ""}${s.price ? `, price = ${s.price}` : ""}${
+                s.costs && s.costs.length ? `, costs = { ${s.costs.map(([k, id, n]) => `"${k}", ${id}, ${n}`).join(", ")} }` : ""} }`;
             case "quest": return `{ type = "quest", quest = ${s.quest} }`;
             case "drop": return `{ type = "drop", npc = ${s.npc}, chance = ${num(s.chance)}${originLua(s)} }`;
             case "object": return `{ type = "object", object = ${s.object}, chance = ${num(s.chance)}${originLua(s)} }`;
@@ -526,7 +548,9 @@ function questieSources(itemID) {
     L.push("D.recipes = {");
     for (const [id, r] of sorted(recipes)) {
         L.push(`    [${id}] = { name = ${str(r.name)}, spell = ${r.spell}, product = ${r.product}, prof = "${r.prof}", skill = ${r.skill}, quality = ${r.quality}, bop = ${r.bop},`);
-        L.push(`        sources = { ${r.sources.map(srcLua).join(", ")} } },`);
+        const colorsLua = r.colors ? `colors = { ${r.colors.join(", ")} }, ` : "";
+        const repLua = r.rep ? `rep = ${r.rep[0]}, repRank = ${r.rep[1]}, ` : "";
+        L.push(`        ${colorsLua}${repLua}sources = { ${r.sources.map(srcLua).join(", ")} } },`);
     }
     L.push("}");
     L.push("");

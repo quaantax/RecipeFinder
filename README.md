@@ -114,7 +114,16 @@ tools/cache/quest_template_locale.sql
 node tools/build-data.js
 ```
 
-Generates `Data/Locale_*.lua` (if the translation tables are missing, they are generated empty). It also writes the CMaNGOS recipe data to `tools/out/`: the addon doesn't load it, but `build-foreverdb.js` takes the Classic drop chances from there, so run `build-data.js` first (without it, those chances are left out).
+Generates `Data/Locale_*.lua` (if the translation tables are missing, they are generated empty). It also writes the CMaNGOS recipe data to `tools/out/`: the addon doesn't load it, but `build-foreverdb.js` takes the Classic drop chances from there, so run `build-data.js` first (without it, those chances are left out). `build-foreverdb.js` also reads the recipes' reputation requirements straight from `tools/cache/ClassicDB.sql` (without it, they are left out).
+
+### Packaging a release
+Set the version in `## Version:` in `RecipeFinder.toc` and run:
+
+```
+node tools/package.js
+```
+
+It writes `dist/RecipeFinder-<version>.zip` with a `RecipeFinder/` folder inside (unzip it into `Interface/AddOns`). It only contains the TOC, the files it loads and `README.md` (and `LICENSE` if there is one), never `tools/`; it stops if the ForeverDB key appears in any packaged file. `dist/` is ignored by git.
 
 ## Layout
 
@@ -136,6 +145,7 @@ Modules/Minimap.lua     Minimap button
 Modules/Browser.lua     Main window: list, filters and details
 tools/foreverdb.js      ForeverDB API client (key, cache, request limit)
 tools/build-foreverdb.js  Data/ForeverDB.lua generator
+tools/package.js        Release zip (dist/RecipeFinder-<version>.zip)
 tools/questie.js        QuestieDB database reader (CBOR inside its .toc)
 tools/questie-places.js QuestieDB positions -> map zone and x, y
 tools/sqldump.js        SQL dump reader
@@ -156,6 +166,12 @@ tools/build-data.js     Data/Locale_*.lua generator (translated names)
 - Chests that don't spawn anywhere in the world (they only exist as a template in the data) aren't counted as a source.
 
 ## Changelog
+### 0.1.0 (2026-12-04)
+First release.
+
+- **Difficulty colors**: the Skill column is colored like the profession window: red if you can't learn it yet, then orange, yellow, green or grey depending on your skill (grey: it no longer gives points). The details show the four levels where the color changes, e.g. `300 315 330 345`. The ranges come from ForeverDB (2,241 of 2,243 recipes; most read from the Forever client). In the generated data: `colors = { orange, yellow, green, grey }` on recipes.
+- **Search ignores case and accents**: "elixir", "Elixir" and "Élixir" find the same recipes (á, é, í, ó, ú, ü, ç and the like count as their plain letter; ñ stays ñ).
+- **Vendor prices and reputation**: each vendor in the details shows what the recipe costs on the right: money, or the currency or items it asks for with their icon (e.g. 45 Merchant's Favor; hover the row for their names). The recipe tooltip shows it too. Recipes that need reputation say so under the Vendors header ("Requires Honored with Argent Dawn"), in green if your character already has it and red if not (the recipe item's own tooltip already shows it). The requirement is read from the recipe item's tooltip in game, so it also works for recipes new in Forever; until the game has the item cached, the Classic value is used. Prices come from ForeverDB (1,127 in money, 682 in other currencies or items); money and the trainer cost show with gold, silver and copper coin icons (the Forever client lacks `GetCoinTextureString`); ForeverDB doesn't give reputation requirements: the Classic (CMaNGOS) ones (85 recipes) are only a fallback. In the generated data: `price` and `costs` on vendor sources, `rep` / `repRank` on recipes.
 - **Fixed**: the window title ("RecipeFinder - Character", which opens the character menu) could be hidden behind the window's metal border. It is now placed above the border and the template's title bar every time the window opens.
 - **Options in collapsible groups**: the options page no longer runs off the screen. Options are grouped into General, Tooltips, Vendors/auction house/nameplates and Data, each with a header like the details' sections (click to open or close it; only General is open the first time, and what you open is remembered). The page scrolls if everything is open.
 - **Fixed**: trainers and vendors of the other faction were showing. The faction filter now covers trainers too, and NPCs that ForeverDB lists for both factions take QuestieDB's faction when it has one (e.g. Sutara Plainstalker in Mulgore) or the faction of the capital city they stand in (e.g. the Smokywood Pastures vendors in Orgrimmar and Stormwind).
