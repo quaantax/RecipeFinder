@@ -12,11 +12,16 @@ local function ItemIDFromLink(link)
 end
 
 -- Marca sobre el botón de un objeto (se crea la primera vez).
-local function SetMark(button, itemID)
+-- merchantIndex: su posición en la lista del vendedor. Con ella leemos el
+-- tooltip de ese hueco, que es el que dice "Ya aprendido" si ya la sabes.
+local function SetMark(button, itemID, merchantIndex)
     if not button then return end
     local mark = button.RecipeFinderMark
     local recipe = ns.GetSetting("shopMarks") and ns.GetRecipeForItem(itemID)
-    if recipe then ns.CheckItemKnownByPlayer(itemID) end
+    if recipe then ns.CheckItemKnownByPlayer(itemID, merchantIndex and ns.GetMerchantItemLines(merchantIndex)) end
+    -- Si este personaje ya la sabe, sin marca (aunque le falte a otro: eso
+    -- sigue saliendo en el tooltip y en el aviso del chat).
+    if recipe and ns.IsRecipeKnown(recipe) then recipe = nil end
     local chars = recipe and ns.GetCharsMissingRecipe(recipe)
     if not chars or #chars == 0 then
         if mark then mark:Hide() end
@@ -48,11 +53,12 @@ local function UpdateMerchant()
     local buyback = MerchantFrame and MerchantFrame.selectedTab == 2
     for i = 1, perPage do
         local button = _G["MerchantItem" .. i .. "ItemButton"]
-        local itemID
+        local itemID, index
         if not buyback then
-            itemID = ItemIDFromLink(GetMerchantItemLink((page - 1) * perPage + i))
+            index = (page - 1) * perPage + i
+            itemID = ItemIDFromLink(GetMerchantItemLink(index))
         end
-        SetMark(button, itemID)
+        SetMark(button, itemID, index)
     end
 end
 
@@ -64,13 +70,13 @@ local function AnnounceMerchant()
         local link = GetMerchantItemLink(i)
         local itemID = ItemIDFromLink(link)
         local recipe = ns.GetRecipeForItem(itemID)
-        if recipe then ns.CheckItemKnownByPlayer(itemID) end
+        if recipe then ns.CheckItemKnownByPlayer(itemID, ns.GetMerchantItemLines(i)) end
         local chars = recipe and ns.GetCharsMissingRecipe(recipe)
         if chars and #chars > 0 then
             local skill = ns.GetRecipeSkill(recipe)
             local names = {}
             for k, c in ipairs(chars) do names[k] = ns.FormatCharRank(c, skill) end
-            local _, _, _, _, numAvailable = GetMerchantItemInfo(i)
+            local numAvailable = ns.GetMerchantStock(i)
             local stock = (numAvailable and numAvailable >= 0) and (" |cffffd100[" .. L.LIMITED_STOCK:format(numAvailable) .. "]|r") or ""
             lines[#lines + 1] = "  " .. link .. stock .. " - " .. table.concat(names, ", ")
         end

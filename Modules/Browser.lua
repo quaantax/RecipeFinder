@@ -51,6 +51,22 @@ local function ViewKnown(recipe) return ns.IsRecipeKnownByChar(ViewChar(), recip
 
 local frame -- la ventana; se crea la primera vez que se abre
 
+-- Estilo de la ventana de profesiones de Forever (ProfessionsFrame): marco de
+-- metal con retrato redondo, fondo de la página, paneles con borde interior,
+-- barra de nivel, buscador con lupa y cabeceras de sección como las de su
+-- lista de recetas. Sólo si el cliente tiene esas plantillas y texturas; si
+-- no, el aspecto clásico de antes.
+local function HasTemplate(name)
+    return C_XMLUtil and C_XMLUtil.GetTemplateInfo and C_XMLUtil.GetTemplateInfo(name) and true or false
+end
+local function HasAtlas(name)
+    return C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo(name) and true or false
+end
+local MODERN = HasTemplate("PortraitFrameTemplate") and HasAtlas("Profession-Background-Overview")
+-- Cabeceras de categoría de la lista de recetas de la profesión (sacadas con
+-- /rfinder frame): fondo common-button-list-collapseExpand y -/+ a la derecha.
+local RECIPE_HEADER = HasAtlas("common-button-list-collapseExpand") and HasAtlas("common-button-list-minus")
+
 -- Tooltip propio con fondo oscuro, para los iconos de categoría y los enlaces
 -- de ubicación. No tocamos el GameTooltip del juego para no oscurecer los
 -- tooltips de todo lo demás. El marco del tooltip (NineSlice) es un hijo, así
@@ -337,7 +353,12 @@ local function BuildDetailBlocks(itemID)
     for _, s in ipairs(others) do
         if s.type == "world" then
             header("world", recipe.bop and BOP_ICON or CATEGORIES.loot.icon, L.WORLD_DROP_TITLE)
-            add("  " .. L.WORLD_DROP_DETAIL:format(s.mobs, s.minLevel, s.maxLevel, FormatChance(s.chance) or "?"))
+            -- mobs = 0: cualquier mob de esos niveles (ForeverDB no dice cuántos).
+            if (s.mobs or 0) > 0 then
+                add("  " .. L.WORLD_DROP_DETAIL:format(s.mobs, s.minLevel, s.maxLevel, FormatChance(s.chance) or "?"))
+            else
+                add("  " .. L.WORLD_DROP_ANY:format(s.minLevel, s.maxLevel))
+            end
             -- Lista plana { npc, %, npc, %, ... }: mostramos state.worldShown mobs.
             local list = ns.Data.worldDrops and ns.Data.worldDrops[itemID] or {}
             local total = #list / 2
@@ -383,11 +404,68 @@ local function BuildDetailBlocks(itemID)
     return blocks
 end
 
--- Botón de cabecera de sección: fondo azul oscuro, brillo al pasar el
--- ratón, [+/-], icono de la categoría, título y (opcional) texto a la derecha.
-local HEADER_HEIGHT = 22
-local function CreateSectionHeader(parent)
+-- Botón de cabecera de sección. Con las texturas de la ventana de
+-- profesiones, igual que sus categorías (ver /rfinder frame): barra
+-- common-button-list-collapseExpand (y la misma al 40% para el brillo),
+-- icono de la categoría, título dorado en Game15Font, texto opcional y el
+-- -/+ a la derecha. Si no, fondo azul oscuro con [+/-] a la izquierda.
+local HEADER_HEIGHT = RECIPE_HEADER and 24 or 22
+
+-- Pone el -/+ de la cabecera según esté plegada o no. El "+" es el mismo
+-- "-" con otro igual girado (así no dependemos de otra textura).
+local function SetHeaderCollapsed(b, collapsed)
+    if RECIPE_HEADER then
+        b.toggleV:SetShown(collapsed and true or false)
+    else
+        b.toggle:SetTexture(collapsed and "Interface\\Buttons\\UI-PlusButton-Up" or "Interface\\Buttons\\UI-MinusButton-Up")
+    end
+end
+
+local function CreateRecipeHeader(parent)
     local b = CreateFrame("Button", nil, parent)
+    b:SetHeight(HEADER_HEIGHT)
+    local bg = b:CreateTexture(nil, "ARTWORK")
+    bg:SetAllPoints()
+    bg:SetAtlas("common-button-list-collapseExpand")
+    local hl = b:CreateTexture(nil, "HIGHLIGHT")
+    hl:SetAllPoints()
+    hl:SetAtlas("common-button-list-collapseExpand")
+    hl:SetAlpha(0.4)
+    hl:SetBlendMode("ADD")
+    -- -/+ centrado en un hueco de 20x20 a 6 px del borde derecho.
+    local slot = CreateFrame("Frame", nil, b)
+    slot:SetSize(20, 20)
+    slot:SetPoint("RIGHT", -6, 0)
+    b.toggle = b:CreateTexture(nil, "OVERLAY")
+    b.toggle:SetAtlas("common-button-list-minus", true)
+    b.toggle:SetPoint("CENTER", slot)
+    b.toggleV = b:CreateTexture(nil, "OVERLAY")
+    b.toggleV:SetAtlas("common-button-list-minus", true)
+    b.toggleV:SetPoint("CENTER", slot)
+    b.toggleV:SetRotation(math.pi / 2)
+    b.icon = b:CreateTexture(nil, "OVERLAY")
+    b.icon:SetSize(16, 16)
+    b.icon:SetPoint("LEFT", 8, 0)
+    b.label = b:CreateFontString(nil, "OVERLAY", _G.Game15Font_Shadow and "Game15Font_Shadow" or "GameFontNormalLarge")
+    b.label:SetTextColor(1, 0.82, 0)
+    b.label:SetPoint("LEFT", b.icon, "RIGHT", 6, 0)
+    b.extra = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    b.extra:SetPoint("RIGHT", slot, "LEFT", -4, 0)
+    return b
+end
+
+local function CreateSectionHeader(parent)
+    local b
+    if RECIPE_HEADER then
+        b = CreateRecipeHeader(parent)
+        b:SetScript("OnClick", function(self)
+            local collapsed = CollapsedSections()
+            collapsed[self.key] = not collapsed[self.key] or nil
+            UpdateDetail(true)
+        end)
+        return b
+    end
+    b = CreateFrame("Button", nil, parent)
     b:SetHeight(HEADER_HEIGHT)
     local bg = b:CreateTexture(nil, "BACKGROUND")
     bg:SetAllPoints()
@@ -516,8 +594,7 @@ function UpdateDetail(keepScroll)
             b:SetPoint("TOPLEFT", 0, -y)
             b:SetWidth(width)
             b.key = block.header
-            b.toggle:SetTexture(block.collapsed and "Interface\\Buttons\\UI-PlusButton-Up"
-                or "Interface\\Buttons\\UI-MinusButton-Up")
+            SetHeaderCollapsed(b, block.collapsed)
             b.icon:SetTexture(block.icon)
             b.label:SetText(block.title)
             b.extra:SetText(block.extra or "")
@@ -714,14 +791,28 @@ local function UpdateProfessionButtons()
     other.iconTex:SetTexture(state.other and ns.GetProfessionIcon(state.prof) or OTHER_ICON)
     other:SetChecked(state.other and not frame.optionsPage:IsShown())
 
-    -- Título arriba a la izquierda: profesión activa y tu nivel.
-    if state.prof and state.other then
+    -- Título arriba a la izquierda: profesión activa y tu nivel. Con el
+    -- estilo de Forever, el icono va en el retrato y el nivel en la barra.
+    local rank = state.prof and ViewProfs()[state.prof] or 0
+    if frame.rankBar then
+        frame.rankBar:SetValue(state.other and 0 or rank)
+        if frame.SetPortraitToAsset then
+            frame:SetPortraitToAsset(state.prof and ns.GetProfessionIcon(state.prof) or "Interface\\Icons\\INV_Scroll_03")
+        end
+        if state.prof and state.other then
+            frame.profTitle:SetText(("%s |cff999999(%s)|r"):format(ns.GetProfessionName(state.prof), L.NOT_LEARNED))
+        elseif state.prof then
+            frame.profTitle:SetText(("%s %d/300"):format(ns.GetProfessionName(state.prof), rank))
+        else
+            frame.profTitle:SetText("")
+        end
+        frame.rankBar:GetParent():SetShown(state.prof ~= nil)
+    elseif state.prof and state.other then
         frame.profTitle:SetText(("|T%s:20:20|t %s |cff999999(%s)|r"):format(
             ns.GetProfessionIcon(state.prof), ns.GetProfessionName(state.prof), L.NOT_LEARNED))
     elseif state.prof then
         frame.profTitle:SetText(("|T%s:20:20|t %s |cffffffff(%d)|r"):format(
-            ns.GetProfessionIcon(state.prof), ns.GetProfessionName(state.prof),
-            ViewProfs()[state.prof] or 0))
+            ns.GetProfessionIcon(state.prof), ns.GetProfessionName(state.prof), rank))
     else
         frame.profTitle:SetText("")
     end
@@ -774,11 +865,31 @@ local function CreateRow(parent, index)
         row.catIcons[i] = icon
     end
 
-    row.selected = row:CreateTexture(nil, "BACKGROUND")
-    row.selected:SetAllPoints()
-    row.selected:SetColorTexture(0.2, 0.6, 1, 0.25)
+    -- Fila seleccionada y brillo al pasar el ratón: con las texturas de la
+    -- lista de recetas de la profesión si las hay (sacadas con /rfinder
+    -- frame: Professions_Recipe_Active, un poco más ancha que la fila y 1 px
+    -- más abajo, y Professions_Recipe_Hover al 50%); si no, las de antes.
+    row.selected = row:CreateTexture(nil, "BACKGROUND", nil, 1)
+    if HasAtlas("Professions_Recipe_Active") then
+        row.selected:SetAtlas("Professions_Recipe_Active")
+        row.selected:SetPoint("LEFT", -3, -1)
+        row.selected:SetPoint("RIGHT", 4, -1)
+        row.selected:SetHeight(19)
+    else
+        row.selected:SetAllPoints()
+        row.selected:SetColorTexture(0.2, 0.6, 1, 0.25)
+    end
 
-    row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
+    if HasAtlas("Professions_Recipe_Hover") then
+        local hover = row:CreateTexture(nil, "HIGHLIGHT")
+        hover:SetAtlas("Professions_Recipe_Hover")
+        hover:SetPoint("LEFT", -3, -1)
+        hover:SetPoint("RIGHT", 4, -1)
+        hover:SetHeight(21)
+        hover:SetAlpha(0.5)
+    else
+        row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
+    end
 
     row:SetScript("OnClick", function(self)
         -- Mayúsculas + clic: enlazar la receta en el chat.
@@ -845,8 +956,22 @@ local function CreateRow(parent, index)
 end
 
 local function CreateBrowser()
-    local f = CreateFrame("Frame", "RecipeFinderFrame", UIParent, "BasicFrameTemplateWithInset")
+    local f = CreateFrame("Frame", "RecipeFinderFrame", UIParent,
+        MODERN and "PortraitFrameTemplate" or "BasicFrameTemplateWithInset")
     f:SetSize(WIDTH, HEIGHT)
+    if MODERN then
+        -- Fondo de la página de profesiones, dentro del marco, sobre una base
+        -- opaca (para que la ventana nunca quede transparente).
+        if f.Bg then f.Bg:Hide() end
+        local solid = f:CreateTexture(nil, "BACKGROUND", nil, -8)
+        solid:SetPoint("TOPLEFT", 2, -21)
+        solid:SetPoint("BOTTOMRIGHT", -2, 2)
+        solid:SetColorTexture(0.07, 0.05, 0.04, 1)
+        local bg = f:CreateTexture(nil, "BACKGROUND", nil, -7)
+        bg:SetAllPoints(solid)
+        bg:SetAtlas("Profession-Background-Overview")
+        if f.SetPortraitToAsset then f:SetPortraitToAsset("Interface\\Icons\\INV_Scroll_03") end
+    end
     f:SetPoint("CENTER")
     f:SetFrameStrata("HIGH")
     f:SetMovable(true)
@@ -863,6 +988,8 @@ local function CreateBrowser()
     local title = CreateFrame("Button", nil, f)
     title:SetHeight(20)
     title:SetPoint("TOP", 0, -2)
+    -- Por encima del marco de metal (que es un hijo de la ventana y lo tapaba).
+    title:SetFrameLevel(f:GetFrameLevel() + 20)
     title.text = title:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
     title.text:SetPoint("LEFT")
     title.arrow = title:CreateTexture(nil, "ARTWORK")
@@ -974,40 +1101,75 @@ local function CreateBrowser()
     f.recipesPage = page
 
     f.optionsPage = CreateFrame("Frame", nil, f)
-    f.optionsPage:SetPoint("TOPLEFT", 14, -36)
+    -- (con el retrato redondo arriba a la izquierda, un poco más abajo)
+    f.optionsPage:SetPoint("TOPLEFT", 14, MODERN and -60 or -36)
     f.optionsPage:SetPoint("BOTTOMRIGHT", -14, 14)
     f.optionsPage:Hide()
     ns.BuildOptions(f.optionsPage) -- Modules/Options.lua
 
     f.profButtons = {}
-    f.profTitle = page:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-    f.profTitle:SetPoint("TOPLEFT", 20, -36)
+    if MODERN then
+        -- Barra de nivel como la de la ventana de profesiones ("Encantamiento
+        -- 300/300"), a la derecha del retrato. El texto va encima.
+        -- holder: fondo y marco (26 de alto: el marco tiene adorno abajo);
+        -- bar: el relleno, sólo en la parte de dentro del marco.
+        local holder = CreateFrame("Frame", nil, page)
+        holder:SetSize(160, 26)
+        holder:SetPoint("TOPLEFT", 66, -28)
+        local bbg = holder:CreateTexture(nil, "BACKGROUND")
+        bbg:SetAtlas("Professions-skillbar-bg")
+        bbg:SetAllPoints()
+        local bar = CreateFrame("StatusBar", nil, holder)
+        bar:SetPoint("TOPLEFT", 3, -3)
+        bar:SetPoint("BOTTOMRIGHT", -3, 7)
+        bar:SetMinMaxValues(0, 300)
+        bar:SetStatusBarTexture("Interface\\TargetingFrame\\UI-StatusBar")
+        bar:SetStatusBarColor(0.85, 0.55, 0.1)
+        -- El marco, por encima del relleno.
+        local border = bar:CreateTexture(nil, "OVERLAY")
+        border:SetAtlas("Professions-skillbar-frame")
+        border:SetAllPoints(holder)
+        f.rankBar = bar
+        f.profTitle = bar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        if _G.Number12FontOutline then f.profTitle:SetFontObject(Number12FontOutline) end
+        f.profTitle:SetPoint("CENTER", 0, 2)
+        f.profTitle:SetWidth(156)
+        f.profTitle:SetWordWrap(false)
+    else
+        f.profTitle = page:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+        f.profTitle:SetPoint("TOPLEFT", 20, -36)
+    end
 
     f.empty = page:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
     f.empty:SetPoint("CENTER")
     f.empty:SetText(L.NO_PROFESSIONS)
 
     -- Buscador
-    local search = CreateFrame("EditBox", nil, page, "InputBoxTemplate")
+    -- Con el estilo de Forever, el buscador del juego (lupa, "Buscar" y botón
+    -- para borrar); sus propios scripts se mantienen, el nuestro se añade.
+    local searchBoxTemplate = MODERN and HasTemplate("SearchBoxTemplate")
+    local search = CreateFrame("EditBox", nil, page, searchBoxTemplate and "SearchBoxTemplate" or "InputBoxTemplate")
     search:SetSize(200, 20)
     search:SetPoint("TOPLEFT", 22, -64)
     search:SetAutoFocus(false)
-    search:SetScript("OnTextChanged", function(self)
+    search:HookScript("OnTextChanged", function(self)
         state.search = strtrim(self:GetText()):lower()
         Refresh()
     end)
-    search:SetScript("OnEscapePressed", search.ClearFocus)
-    -- Texto de ayuda dentro del buscador ("Buscar"), visible sólo cuando
-    -- está vacío y no estás escribiendo en él.
-    local placeholder = search:CreateFontString(nil, "OVERLAY", "GameFontDisable")
-    placeholder:SetPoint("LEFT", 2, 0)
-    placeholder:SetText(L.SEARCH)
-    local function UpdatePlaceholder(self)
-        placeholder:SetShown(self:GetText() == "" and not self:HasFocus())
+    search:HookScript("OnEscapePressed", search.ClearFocus)
+    if not searchBoxTemplate then
+        -- Texto de ayuda dentro del buscador ("Buscar"), visible sólo cuando
+        -- está vacío y no estás escribiendo en él.
+        local placeholder = search:CreateFontString(nil, "OVERLAY", "GameFontDisable")
+        placeholder:SetPoint("LEFT", 2, 0)
+        placeholder:SetText(L.SEARCH)
+        local function UpdatePlaceholder(self)
+            placeholder:SetShown(self:GetText() == "" and not self:HasFocus())
+        end
+        search:HookScript("OnTextChanged", UpdatePlaceholder)
+        search:HookScript("OnEditFocusGained", UpdatePlaceholder)
+        search:HookScript("OnEditFocusLost", UpdatePlaceholder)
     end
-    search:HookScript("OnTextChanged", UpdatePlaceholder)
-    search:HookScript("OnEditFocusGained", UpdatePlaceholder)
-    search:HookScript("OnEditFocusLost", UpdatePlaceholder)
 
     -- Desplegable de filtros: un botón "Filtros (4/4)" que abre un pequeño
     -- panel con una casilla (y su icono) por categoría.
@@ -1111,8 +1273,40 @@ local function CreateBrowser()
     -- Debajo de la lista, para que no se pise con los filtros.
     f.count:SetPoint("BOTTOMLEFT", 20, 14)
 
-    -- Marcos de los dos paneles: fondo oscuro y borde fino.
-    local function CreatePanel(x)
+    -- Marcos de los dos paneles. Con el estilo de Forever: el borde interior
+    -- de sus paneles (InsetFrameTemplate) y de fondo, en la lista, el de su
+    -- lista de recetas; el detalle deja ver el fondo de la página, un poco
+    -- oscurecido para que se lea bien. Si no, fondo oscuro y borde fino.
+    local INSET = MODERN and HasTemplate("InsetFrameTemplate")
+    local function CreatePanel(x, listBackground)
+        if INSET then
+            local p = CreateFrame("Frame", nil, page, "InsetFrameTemplate")
+            p:SetPoint("TOPLEFT", x, PANEL_TOP)
+            p:SetSize(PANEL_WIDTH, PANEL_HEIGHT)
+            -- Fondo opaco y, encima, el degradado de los recuadros de la
+            -- página de profesiones (Botánica, Encantamiento...).
+            if p.Bg then p.Bg:Hide() end
+            local solid = p:CreateTexture(nil, "BACKGROUND", nil, -8)
+            solid:SetAllPoints()
+            solid:SetColorTexture(0.06, 0.05, 0.04, 1)
+            if HasAtlas("Profession-overview-Card") then
+                local card = p:CreateTexture(nil, "BACKGROUND", nil, -7)
+                card:SetAllPoints()
+                card:SetAtlas("Profession-overview-Card")
+                -- La textura tiene arriba una franja dorada; estirada a lo
+                -- alto de nuestros paneles se ve gruesa. Recortamos esa parte
+                -- (un 8 % de arriba) y nos quedamos con el degradado.
+                local info = C_Texture.GetAtlasInfo("Profession-overview-Card")
+                local file = info and (info.file or info.filename)
+                if file and info.topTexCoord then
+                    local top = info.topTexCoord + (info.bottomTexCoord - info.topTexCoord) * 0.08
+                    card:SetTexture(file)
+                    card:SetTexCoord(info.leftTexCoord, info.rightTexCoord, top, info.bottomTexCoord)
+                end
+            end
+            p:SetFrameLevel(page:GetFrameLevel()) -- por debajo de filas y texto
+            return p
+        end
         local p = CreateFrame("Frame", nil, page, "BackdropTemplate")
         p:SetPoint("TOPLEFT", x, PANEL_TOP)
         p:SetSize(PANEL_WIDTH, PANEL_HEIGHT)
@@ -1127,7 +1321,7 @@ local function CreateBrowser()
         p:SetFrameLevel(page:GetFrameLevel()) -- por debajo de filas y texto
         return p
     end
-    local listPanel = CreatePanel(PANEL_X)
+    local listPanel = CreatePanel(PANEL_X, true)
 
     -- Casilla "Puedo aprenderla ya", debajo de la lista a la derecha (el
     -- texto pegado al borde derecho del panel y la casilla delante).
@@ -1152,6 +1346,28 @@ local function CreateBrowser()
     end)
     learnCb:SetScript("OnLeave", function() tip:Hide() end)
     local detailPanel = CreatePanel(RIGHT_X)
+
+    -- Crédito de los datos (lo exige ForeverDB): debajo del detalle, a la
+    -- derecha. Al pasar el ratón, el enlace (el juego no abre webs).
+    local credit = CreateFrame("Button", nil, page)
+    credit.text = credit:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    credit.text:SetPoint("RIGHT")
+    credit.text:SetText(L.DATA_CREDIT)
+    credit:SetSize(credit.text:GetStringWidth() + 4, 16)
+    credit:SetPoint("TOPRIGHT", detailPanel, "BOTTOMRIGHT", -6, -10)
+    credit:SetScript("OnEnter", function(self)
+        self.text:SetTextColor(1, 1, 1)
+        tip:SetOwner(self, "ANCHOR_TOP")
+        tip:SetText(L.DATA_CREDIT)
+        tip:AddLine("https://foreverdb.net", 0.3, 0.65, 1)
+        tip:AddLine(L.DATA_CREDIT_DESC, 1, 1, 1, true)
+        tip:Show()
+    end)
+    credit:SetScript("OnLeave", function(self)
+        self.text:SetTextColor(0.5, 0.5, 0.5)
+        tip:Hide()
+    end)
+    credit:SetScript("OnClick", function() SelectTab("options") end)
 
     -- Lista
     local scroll = CreateFrame("ScrollFrame", "RecipeFinderListScroll", page, "FauxScrollFrameTemplate")

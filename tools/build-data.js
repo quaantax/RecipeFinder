@@ -1,4 +1,7 @@
-// Genera Data/Recipes.lua a partir del volcado de CMaNGOS Classic-DB.
+// Genera los nombres traducidos (Data/Locale_*.lua) a partir de CMaNGOS
+// Classic-DB y AzerothCore. Las recetas ya NO salen de aquí: las genera
+// tools/build-foreverdb.js. Recipes.lua y WorldDrops.lua se escriben en
+// tools/out/ sólo como referencia (el addon no los carga).
 // Uso:  node tools/build-data.js
 // Requiere tools/cache/ClassicDB.sql (descomprimido).
 
@@ -7,7 +10,8 @@ const path = require("path");
 const { loadTables } = require("./sqldump.js");
 
 const DUMP = path.join(__dirname, "cache", "ClassicDB.sql");
-const OUT = path.join(__dirname, "..", "Data", "Recipes.lua");
+const OUT = path.join(__dirname, "out", "Recipes.lua");
+fs.mkdirSync(path.dirname(OUT), { recursive: true });
 
 // Si un objeto lo sueltan más mobs que esto, lo tratamos como "drop mundial"
 // y guardamos sólo un resumen (si no, el archivo tendría miles de entradas).
@@ -412,7 +416,7 @@ fs.writeFileSync(OUT, lines.join("\n"), "utf8");
 // Drops mundiales: por receta, lista plana { npc, %, npc, %, ... } ordenada
 // por probabilidad y, a igualdad, por número de apariciones del mob (los
 // más comunes primero, que son más fáciles de encontrar).
-const OUT_WORLD = path.join(__dirname, "..", "Data", "WorldDrops.lua");
+const OUT_WORLD = path.join(__dirname, "out", "WorldDrops.lua");
 const spawnCount = (id) => (npcs.get(id) || {}).spawnCount || 0;
 const wl = [];
 wl.push("-- ARCHIVO GENERADO por tools/build-data.js. No editar a mano.");

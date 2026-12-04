@@ -126,18 +126,23 @@ local function SpawnPosition(spawn)
     return pos
 end
 
--- Posiciones de los datos de Questie (Data/Questie.lua): vienen ya en
--- coordenadas de mapa de zona, como lista plana zspawns = { uiMapID, x, y, ... }
--- con x, y en %. Si el lugar está dentro de una mazmorra, dungeon es el
--- uiMapID (o el nombre) de la mazmorra y zspawns, su entrada.
+-- Posiciones de los datos (Data/ForeverDB.lua): vienen ya en coordenadas de
+-- mapa de zona, como lista plana zspawns = { uiMapID, x, y, ... } con x, y
+-- en %. Si el lugar está dentro de una mazmorra, dungeon es su nombre en
+-- inglés, instance su ID de instancia (para el nombre traducido) y
+-- zspawns, su entrada.
 local function ZoneName(mapID)
     local info = C_Map and C_Map.GetMapInfo and C_Map.GetMapInfo(mapID)
     return info and info.name or "?"
 end
 
-local function DungeonName(dungeon)
-    if type(dungeon) == "number" then return ZoneName(dungeon) end
-    return dungeon
+-- Nombre de la mazmorra: el traducido del juego a partir de su ID de
+-- instancia (record.instance) y, si no, el de los datos (en inglés).
+local function DungeonName(record)
+    local name = record.instance and GetRealZoneText and GetRealZoneText(record.instance)
+    if name and name ~= "" then return name end
+    if type(record.dungeon) == "number" then return ZoneName(record.dungeon) end
+    return record.dungeon
 end
 
 -- Elige el punto de zspawns más cercano al jugador (pasando cada uno a
@@ -164,13 +169,13 @@ end
 local function ZoneSpawnPosition(record)
     local list = record.zspawns
     if not (list and list[1]) then
-        if record.dungeon then return { name = DungeonName(record.dungeon) } end
+        if record.dungeon then return { name = DungeonName(record) } end
         return nil
     end
     local mapID, x, y = NearestZoneSpawn(list)
     local name = ZoneName(mapID)
     -- En una mazmorra: "Mazmorra - Zona" y el punto es la entrada.
-    if record.dungeon then name = DungeonName(record.dungeon) .. " - " .. name end
+    if record.dungeon then name = DungeonName(record) .. " - " .. name end
     return { mapID = mapID, x = x / 100, y = y / 100, name = name }
 end
 

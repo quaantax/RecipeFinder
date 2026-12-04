@@ -5,6 +5,7 @@ A World of Warcraft **Forever** addon (client `_forever_`, Interface `16001`) th
 ## What it does
 
 ### Recipe window (`/rfinder`, or left-click the minimap icon)
+- **Same look as Forever's own profession window**: metal frame with a round portrait (the active profession's icon), the profession page background, panels with the same gradient background as the profession page cards, a skill bar ("Enchanting 300/300") and the game's search box. On a client without those textures, the classic look is used.
 - A **tab with the icon** of each of your character's professions on the right edge of the window, like the game's profession tabs (hover for name and skill). The active profession and your skill are shown at the top left.
 - **View another character's list**: the window title ("RecipeFinder - Character") is a dropdown with your saved characters, in their class color and with their profession icons. Pick one and the tabs, list, skill levels, "Can learn now" and "Show learned" switch to theirs. Their data is what was saved the last time you logged in with them (open their profession windows for complete known-recipe detection).
 - **Other professions**: the book tab above the gear opens a dropdown with the professions you don't have. Pick one to see all of its recipes (skill in red, since you don't have it); the tab takes its icon and the header says "(not learned)". Click one of your professions to go back.
@@ -22,7 +23,7 @@ A World of Warcraft **Forever** addon (client `_forever_`, Interface `16001`) th
 - **Can learn now** checkbox under the list, on the right: hides recipes that need more skill than you have now (remembered). Not applied when viewing a profession you don't have.
 - Recipe tooltip when holding **Shift** over a row (configurable); it appears outside the window so it doesn't cover the details. Shift + click links the recipe in chat.
 - Hovering the **recipe name** (top of the details) shows what it does: the enchantment's effect or the item it makes. Shift + click links it in chat.
-- **Details** of the selected recipe, in sections. Click a section title (+/-) to collapse or expand it; this is remembered for all recipes and between sessions:
+- **Details** of the selected recipe, in sections with the same headers as the categories in Forever's profession recipe list (same bar, gold title and -/+ on the right). Click a section title to collapse or expand it; this is remembered for all recipes and between sessions:
   - Mobs that drop it, with level, rank (elite, boss…), drop chance and location.
   - World drops: list of mobs sorted by chance, 20 at a time ("Show 20 more").
   - Chests and world objects, with chance and clickable location (if they are in several places, how many).
@@ -35,7 +36,7 @@ A World of Warcraft **Forever** addon (client `_forever_`, Interface `16001`) th
 - **Mob tooltips**: "Drops recipes you are missing:" with each recipe and its chance.
 - **Nameplates**: a scroll icon next to enemies that drop recipes you are missing.
 - **Recipe item tooltips**: where to get it and **which characters are missing it** ("Missing for: Alice (150), Bob (80)"), in their class color, with their profession skill in green if they can already learn it or in red if not. "Missing for:" is red. Below, **who already knows it** ("Known by: Carol"), in green. This also works for **new Forever recipes** that aren't in the vanilla data: they are recognized as Recipe-class items (the profession comes from the item subclass), and whether you know them comes from the game tooltip's "Already known" line or from the name saved when opening the profession window.
-- **Vendors and auction house**: a **!** on missing recipes: yellow if you are missing it, blue if only another of your characters is. When you open a vendor, chat lists its recipes your characters are missing, with the stock if limited.
+- **Vendors and auction house**: a **!** on missing recipes: yellow if you are missing it, blue if only another of your characters is (when this one doesn't have the profession). Recipes this character already knows get no mark. When you open a vendor, chat lists its recipes your characters are missing, with the stock if limited.
 
 To know what your other characters are missing, each one saves its professions and recipes when it logs in: **log in once with each character** (and open their profession windows for complete detection). Only characters on the same realm and faction are counted.
 
@@ -65,26 +66,40 @@ In the **gear tab** (at the bottom of the right edge of the window) and also in 
 | `/rfinder target` | Lists the recipes dropped by your target |
 | `/rfinder plates` | Toggles the nameplate icon |
 | `/rfinder debug` | Diagnostics: version, faction, professions and known recipes by method (spell, cache, item, name) |
-| `/rfinder frame` | Developer helper: prints the name and textures of the UI element under the mouse (to copy the look of the game's windows) |
+| `/rfinder frame [Name]` | Developer helper: describes the UI element under the mouse (name, textures, texts and its children): the first lines go to chat and all of it into `RecipeFinderDB.frameDump` (written to the SavedVariables file on /reload). With a frame name (e.g. `ProfessionsFrame`) or a dotted path (e.g. `ProfessionsFrame.CraftingPage.RecipeList`) it dumps that whole window |
 
 ## Where the data comes from
 
-The game tells you which recipes you know, but **not** who drops each one. That information ships inside the addon (`Data/`), generated by a script from community server databases:
+The game tells you which recipes you know, but **not** who drops each one. That information ships inside the addon (`Data/ForeverDB.lua`), generated by a script:
 
-- **[CMaNGOS Classic-DB](https://github.com/cmangos/classic-db)** (GPL v3): recipe items, loot tables with drop chances (mobs, containers and chests), vendors, quests (including those that teach the recipe directly), trainers, and NPC and chest positions.
-- **[QuestieDB](https://github.com/Questie/QuestieDB)** (GPL v3), Forever version, **trial**: new Forever recipes that don't exist in vanilla (Forever vendors, mobs, chests, containers and quests) and new Forever sources for recipes we already had. It has no drop chances, no profession skill (the addon reads it from the tooltip) and no trainers. It lives in a separate file (`Data/Questie.lua`) that only adds to the CMaNGOS data without removing or changing anything.
-- **[AzerothCore](https://github.com/azerothcore/azerothcore-wotlk)** (AGPL v3): `factiontemplate_dbc` (faction templates, to know whether an NPC is Alliance, Horde or neutral) and `creature_template_locale`, `gameobject_template_locale` and `quest_template_locale` (translated names).
+- **[ForeverDB.net](https://foreverdb.net)** (GPL v3 with an attribution term), the main source, through its developer API: every WoW Forever recipe with the skill needed to learn it, its recipe item (quality and whether it binds when picked up), trainers and vendors **with their position** (and limited stock), quests, mobs and chests that drop it with the chance where known, and world drops. Much of it is what players' ForeverDB addon saw in Forever; the rest is Classic data that ForeverDB marks as such.
+- **[QuestieDB](https://github.com/Questie/QuestieDB)** (GPL v3), Forever version, only for what ForeverDB's API doesn't give: **where** each mob and chest that drops a recipe is (and the mob's level and rank; dungeon mobs point at the dungeon entrance), who gives each quest, and the sources of the recipes ForeverDB doesn't have any for yet (mostly new Forever recipes).
+- **[CMaNGOS Classic-DB](https://github.com/cmangos/classic-db)** (GPL v3): the Classic drop chance for the mob drops ForeverDB has no % for (mostly world drops).
+- **[AzerothCore](https://github.com/azerothcore/azerothcore-wotlk)** (AGPL v3) and CMaNGOS: the translated NPC, chest and quest names (`Data/Locale_*.lua`).
 
-This is **vanilla (1.12)** data. Forever has changed some things, so the addon prefers what the game itself says whenever it can:
+**Credit:** ForeverDB's data may be reused only with a visible "Data from ForeverDB.net" and a link to https://foreverdb.net. The addon shows it under the recipe details (hover it for the link) and in the options, with the link in a box you can copy.
 
-- **Required profession skill**: read from the recipe item's tooltip and from the trainer window (when opened), and saved.
+The data can still differ from the game, so the addon prefers what the game itself says whenever it can:
+
+- **Required profession skill**: what the game says wins: the trainer window (when you open it) and the recipe item's tooltip ("Requires First Aid (180)"), both saved. Until the game has said it, ForeverDB's value is used. It sometimes differs (often by 25 points) from what Forever's trainers and tooltips show.
 - **Sources learned in game**: when a recipe drops from a mob, a chest, something you open from your bags or fishing, when you see it at a vendor or get it as a quest reward, the addon saves where it came from and where you were (`RecipeFinderDB.seen`, shared by all your characters). This is merged into the data: that's how **new Forever recipes** show up in the list and how sources vanilla didn't have get added, with clickable location, filters and alerts on mobs, nameplates and tooltips. These sources have no drop chance. Also, when you open a profession window, the recipes you know that aren't in the data (new in Forever) are added to the list as **already learned** (visible with "Show learned") with "Unknown source"; your other characters with that profession see them as missing. If you later see that recipe's item (vendor, loot), they are merged by the name of what it teaches.
 - **Known recipes**: the game is asked (`IsPlayerSpell`) and, when each profession window is opened, each recipe's spell, crafted item and name are saved. Recipe items the game marks as "Already known" in their tooltip (or at the vendor and auction house) are saved too. A recipe counts as known if any of these match, so recipes Forever changed or renamed are detected as well. **Open each profession window once** for complete detection.
 - **Names**: recipe, container and profession names come translated from the game. NPC, chest and quest names come translated from AzerothCore in one file per language (`Data/Locale_xxXX.lua`: German, Spanish, French, Korean, Russian, Simplified and Traditional Chinese). Each one only acts with the client in its language and only stores the names that differ from English. With other languages (e.g. Portuguese or Italian) they show in English. In addition, when you see an NPC (mouseover, target or nameplate) the name the game gives is saved and takes precedence over the data.
 - **Character faction**: what your faction can't use is filtered out (vendors and quests of the other faction).
 
 ### Regenerating the data
-Requires Node.js. The dump and the faction table are downloaded into `tools/cache/` (ignored by git):
+Requires Node.js 18 or newer, a ForeverDB API key and the QuestieDB addon installed next to this one.
+
+1. Save the API key in `tools/cache/foreverdb/foreverdb-key.txt`. `tools/cache/` is ignored by git: **never commit the key or put it in the addon**. The scripts never print it.
+2. Run:
+
+```
+node tools/build-foreverdb.js
+```
+
+Generates `Data/ForeverDB.lua` (recipes, world drops, NPCs, quests, containers and chests). Every API answer is cached in `tools/cache/foreverdb/api/`, so later runs only ask for what's new; delete that folder to download everything again (for a new Forever build). The first run makes about 1,900 requests (the 9 professions, each recipe item and each dungeon's loot table) and, with the free limit of 30 a minute, takes about an hour. `--offline` uses only the cache, without asking the API.
+
+Translated names (optional, they rarely change). The dumps go into `tools/cache/`:
 
 ```
 tools/cache/ClassicDB.sql            (ClassicDB_1_12_1_z2815.sql.gz, decompressed)
@@ -98,15 +113,7 @@ tools/cache/quest_template_locale.sql
 node tools/build-data.js
 ```
 
-Generates `Data/Recipes.lua` (recipes, NPCs, quests, chests and containers), `Data/WorldDrops.lua` (mobs of each world drop) and `Data/Locale_*.lua` (translated names per language; if the translation tables are missing, they are generated empty).
-
-QuestieDB data (trial). Needs the QuestieDB addon installed next to this one (or the path to its `QuestieDB_Forever.toc` as an argument) and must run **after** `build-data.js`, because it only adds what is missing from `Data/Recipes.lua`:
-
-```
-node tools/build-questie.js
-```
-
-Generates `Data/Questie.lua`. To remove the trial, just delete its line from the `.toc`.
+Generates `Data/Locale_*.lua` (if the translation tables are missing, they are generated empty). It also writes the CMaNGOS recipe data to `tools/out/`: the addon doesn't load it, but `build-foreverdb.js` takes the Classic drop chances from there, so run `build-data.js` first (without it, those chances are left out).
 
 ## Layout
 
@@ -116,11 +123,9 @@ Core.lua                Startup, professions, known recipes, faction,
                         real required skill, options and commands
 Locales/enUS.lua        English UI strings (base for every language)
 Locales/esES.lua        Spanish UI strings (only with a Spanish client)
-Data/Recipes.lua        Recipes, NPCs, quests, chests and containers (GENERATED)
-Data/WorldDrops.lua     World drop mobs (GENERATED)
-Data/Questie.lua        TRIAL: Forever recipes and sources from QuestieDB (GENERATED)
+Data/ForeverDB.lua      Recipes, world drops, NPCs, quests, chests and containers (GENERATED)
 Data/Locale_*.lua       Translated NPC, chest and quest names, one per language (GENERATED)
-Modules/Location.lua    Server coordinates -> zone (x, y) for NPCs and chests; map and waypoints
+Modules/Location.lua    Positions of NPCs and chests (zone and x, y); map and waypoints
 Modules/Tooltip.lua     Lines in mob and recipe tooltips
 Modules/Nameplates.lua  Nameplate icon
 Modules/Options.lua     Options page (window and game menu)
@@ -128,18 +133,21 @@ Modules/Shops.lua       Marks and alerts at vendors and the auction house
 Modules/Learn.lua       Records where the recipes you see in game come from (loot, vendors, quests)
 Modules/Minimap.lua     Minimap button
 Modules/Browser.lua     Main window: list, filters and details
-tools/sqldump.js        SQL dump reader
-tools/build-data.js     Data/ generator
+tools/foreverdb.js      ForeverDB API client (key, cache, request limit)
+tools/build-foreverdb.js  Data/ForeverDB.lua generator
 tools/questie.js        QuestieDB database reader (CBOR inside its .toc)
-tools/build-questie.js  Data/Questie.lua generator (trial)
+tools/questie-places.js QuestieDB positions -> map zone and x, y
+tools/sqldump.js        SQL dump reader
+tools/build-data.js     Data/Locale_*.lua generator (translated names)
 ```
 
 ## Known limitations
-- QuestieDB recipes (trial): no drop chance; the profession skill shows as 0 until the game has the item cached and the addon reads it from its tooltip. Dungeon NPCs are pointed at the dungeon entrance. Names of new Forever NPCs are in English.
+- Many drops have no chance in ForeverDB yet (nobody has counted them). Where it has none, the Classic (CMaNGOS) chance is used, which may differ in Forever; drops with neither (mostly new Forever mobs) show without a %. In all, about 4 in 10 drops show one. The ForeverDB dungeon API gives bosses by name only, so they're matched to an NPC by name; a few (e.g. Twin Emperors) can't be. World drops say "any mob of level X-Y" and list the mobs players have seen it on.
+- ForeverDB gives chests only by name: they are matched with QuestieDB's chests of that name for their position. Recipes from lockboxes and other containers only come from QuestieDB, for the recipes ForeverDB has no source for.
+- Mobs and chests QuestieDB doesn't have (some new Forever ones) show without a location. Dungeon mobs point at the dungeon entrance.
+- Recipes with no source in ForeverDB or QuestieDB still show, with "Unknown source". Recipes learned automatically and recipes with neither a recipe item nor a way to learn them are left out.
 - Sources learned in game only include what your characters see, and have no drop chance. The name of new chests is taken from the last world-object tooltip you saw before opening it.
-- 51 recipes don't appear as loot, vendor item, quest reward or trainer recipe in the data: they are left out of the list because they probably can't be obtained.
-- Some recipes come from generic chests or lockboxes that give anything at a very low chance.
-- If Forever has changed drops, vendors or recipes compared to vanilla, the data doesn't reflect it.
+- Some recipes come from generic chests that give anything at a very low chance.
 - In German, Spanish and French about 480 NPCs have no translation in the data and show in English until you see them in game. In Korean, quests show in English.
 - The addon's own strings are in Spanish and English; with a client in any other language they show in English. The `/rfinder debug` output is Spanish only.
 - The closest location is computed when the details are shown; if you move a lot, select the recipe again to update it.
@@ -147,7 +155,20 @@ tools/build-questie.js  Data/Questie.lua generator (trial)
 - Chests that don't spawn anywhere in the world (they only exist as a template in the data) aren't counted as a source.
 
 ## Changelog
-- **`/rfinder frame`**: developer helper that prints the textures of the UI element under the mouse.
+- **Fixed**: wrong required skill on some recipes (e.g. "Manual: Heavy Silk Bandage" showed 125 instead of 180). The recipe tooltip also includes the tooltip of what it makes, and the bandage needs First Aid 125 to *use*; the addon took that line. Now it takes the highest "Requires" value in the tooltip. Values read the old way are discarded and read again; the ones from trainer windows are kept.
+- **Selected recipe and hover like the profession window's list**: the selected row uses the game's `Professions_Recipe_Active` texture and hovering uses `Professions_Recipe_Hover` (read from the game with `/rfinder frame`). On a client without them, the old blue highlight is kept.
+- **Fixed**: error when opening a vendor that sells recipes (`GetMerchantItemInfo` no longer exists in the Forever client; the stock is now read with `C_MerchantFrame.GetItemInfo`).
+- **Fixed**: vendor marks showed a yellow **!** on recipes you already know. The addon now reads the tooltip of that vendor slot (the one that says "Already known") instead of the generic item tooltip. And recipes the current character already knows get no mark at all, not even the blue one for your other characters (those still show in the recipe tooltip's "Missing for:" and in the chat summary).
+- **`/rfinder frame`** with the mouse over something now also saves the full detail (children included) to the SavedVariables file, not only a few chat lines; it also accepts a dotted path to a frame without a global name.
+- **Data from ForeverDB.net**: all the recipe data now comes from WoW Forever itself through ForeverDB's API, instead of vanilla CMaNGOS data plus QuestieDB: 2,243 recipes (new Forever ones included) with the skill to learn them, Forever trainers and vendors with their position, quests, and mobs and chests with the chance seen in Forever where known. QuestieDB only adds where mobs and chests are, who gives quests and the sources ForeverDB doesn't know yet. New generator `tools/build-foreverdb.js`; `Data/Recipes.lua`, `Data/WorldDrops.lua` and `Data/Questie.lua` are replaced by `Data/ForeverDB.lua`. "Data from ForeverDB.net" credit under the details and in the options (link to copy).
+- World drops from ForeverDB show as "Any mob of level X-Y" followed by the mobs it has been seen on.
+- **Section headers like the profession window's**: the details' sections use the same textures as the categories in Forever's profession recipe list, read from the game with `/rfinder frame` (`common-button-list-collapseExpand` bar, gold title in the game's 15 pt font, `common-button-list-minus` -/+ on the right). On a client without those textures, the old blue headers are kept.
+- Recipe item quality and "binds when picked up" now come from ForeverDB for every recipe item (969 recipes bind when picked up in Forever).
+- **Classic drop chances** (CMaNGOS) on the 1,115 mob drops that have no % in ForeverDB, mostly world drops. With the boss chances, 2,210 of 5,195 drops now show a %.
+- **Dungeon boss drop chances measured in Forever**: taken from ForeverDB's dungeon loot tables (kills counted by players), they replace the missing or Classic % on 120 boss drops, and 94 boss drops that weren't listed as a source are added.
+- **Fixed**: dungeon mobs showed "? - Orgrimmar" instead of "Ragefire Chasm - Orgrimmar": QuestieDB's dungeon map IDs don't exist in the Forever client. The dungeon name is now taken from the game through its instance ID (from ForeverDB's dungeon list), so it's translated; a few new Forever places ForeverDB doesn't list show in English.
+- **New look** copied from Forever's profession window: metal frame with the profession as round portrait, page background, panels with the profession cards' gradient background, skill bar and search box with magnifying glass.
+- **`/rfinder frame`**: developer helper that prints the textures of the UI element under the mouse; `/rfinder frame Name` dumps a whole game window (textures, fonts, colors, positions) to the SavedVariables file, to copy its design.
 - **README in English.**
 - **QuestieDB data trial**: 879 new Forever recipes with their source (vendors, mobs, chests, containers, quests) and 95 new Forever sources on 39 existing recipes; 346 more NPCs with their position (dungeon ones at the entrance). The CMaNGOS data is unchanged: the Questie data is kept separately in `Data/Questie.lua`.
 - **Sort by column**: click Name, Source or Skill to sort the list; click again to reverse the order.
@@ -196,4 +217,4 @@ tools/build-questie.js  Data/Questie.lua generator (trial)
 - **Data generator** from CMaNGOS Classic-DB.
 
 ## License
-The data is derived from CMaNGOS Classic-DB (GPL v3), QuestieDB (GPL v3) and AzerothCore (GPL). World of Warcraft and its content are the property of Blizzard Entertainment.
+Recipe data from ForeverDB.net (https://foreverdb.net), GPL v3 with its attribution term: reuse it only with that credit. Positions and quest givers from QuestieDB (GPL v3); Classic drop chances and translated names from CMaNGOS Classic-DB (GPL v3) and AzerothCore (AGPL v3). World of Warcraft and its content are the property of Blizzard Entertainment.

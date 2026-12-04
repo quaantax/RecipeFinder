@@ -565,8 +565,21 @@ function handlers.ADDON_LOADED(name)
     local charKey = UnitName("player") .. "-" .. GetRealmName()
     ns.charKey = charKey
     RecipeFinderDB.chars[charKey] = RecipeFinderDB.chars[charKey] or { known = {} }
-    -- Nivel de profesión requerido leído del juego (clave de receta -> nivel).
-    RecipeFinderDB.skill = RecipeFinderDB.skill or {}
+    -- Nivel de profesión requerido leído del juego (clave de receta -> nivel):
+    -- trainerSkill, de la ventana del instructor; skillTooltip, del tooltip
+    -- del objeto de receta.
+    RecipeFinderDB.trainerSkill = RecipeFinderDB.trainerSkill or {}
+    RecipeFinderDB.skillTooltip = RecipeFinderDB.skillTooltip or {}
+    -- Versiones anteriores lo guardaban todo junto en "skill": las recetas de
+    -- instructor (clave negativa) venían de su ventana y se conservan; las de
+    -- tooltip se leían mal (a veces cogían el nivel para USAR lo fabricado) y
+    -- se vuelven a leer.
+    if RecipeFinderDB.skill then
+        for key, rank in pairs(RecipeFinderDB.skill) do
+            if key < 0 and not RecipeFinderDB.trainerSkill[key] then RecipeFinderDB.trainerSkill[key] = rank end
+        end
+        RecipeFinderDB.skill = nil
+    end
     charDB = RecipeFinderDB.chars[charKey]
     charDB.knownProducts = charDB.knownProducts or {}
     charDB.knownNames = charDB.knownNames or {}
@@ -716,9 +729,9 @@ handlers.CRAFT_UPDATE = CacheCraftWindow
 
 ---------------------------------------------------------------------------
 -- Nivel de profesión requerido.
--- Los datos son de vanilla, pero Forever ha cambiado algunos requisitos, así
--- que preferimos lo que diga el propio juego y lo guardamos en
--- RecipeFinderDB.skill. Si aún no lo sabemos, usamos el dato de vanilla.
+-- Manda lo que dice el propio juego: la ventana del instructor
+-- (RecipeFinderDB.trainerSkill) y el tooltip del objeto de receta
+-- (RecipeFinderDB.skillTooltip). Si aún no lo sabemos, el dato de ForeverDB.
 ---------------------------------------------------------------------------
 
 -- "Requiere %s (%d)" (texto del juego, ya traducido) -> patrón de búsqueda
@@ -751,13 +764,41 @@ local function GetItemTooltipLines(itemID)
     return lines
 end
 
--- Lee "Requiere Herrería (65)" del tooltip del objeto de receta.
+-- Líneas del tooltip de un objeto del vendedor (índice en su lista). Es el
+-- que muestra el juego al pasar el ratón: dice "Ya aprendido" si lo sabes.
+-- nil si este cliente no puede leerlo.
+function ns.GetMerchantItemLines(index)
+    if not (C_TooltipInfo and C_TooltipInfo.GetMerchantItem) then return nil end
+    local ok, data = pcall(C_TooltipInfo.GetMerchantItem, index)
+    if not ok or not data then return nil end
+    local lines = {}
+    for _, line in ipairs(data.lines or {}) do lines[#lines + 1] = ns.Plain(line.leftText) end
+    return lines
+end
+
+-- Existencias de un objeto del vendedor (-1 o nil = sin límite). Los
+-- clientes nuevos ya no tienen GetMerchantItemInfo: usan C_MerchantFrame.
+function ns.GetMerchantStock(index)
+    if C_MerchantFrame and C_MerchantFrame.GetItemInfo then
+        local info = C_MerchantFrame.GetItemInfo(index)
+        return info and info.numAvailable
+    end
+    if GetMerchantItemInfo then return (select(5, GetMerchantItemInfo(index))) end
+end
+
+-- Lee "Requiere Herrería (65)" del tooltip del objeto de receta. El tooltip
+-- incluye el del objeto que fabrica, que puede pedir otro nivel para USARLO
+-- (la venda de seda pesada pide Primeros auxilios 125; su manual, 180): nos
+-- quedamos con el mayor, que es el de la receta.
 local function ReadSkillFromItem(itemID)
     if not SKILL_PATTERN then return nil end
+    local best
     for _, text in ipairs(GetItemTooltipLines(itemID)) do
         local _, rank = (text or ""):match(SKILL_PATTERN)
-        if rank then return tonumber(rank) end
+        rank = tonumber(rank)
+        if rank and (not best or rank > best) then best = rank end
     end
+    return best
 end
 
 -- ¿Dice el tooltip del objeto "Ya aprendido"? (texto del juego, ya
@@ -807,12 +848,15 @@ end
 
 function ns.GetRecipeSkill(recipe)
     local key = recipe.key
-    local known = RecipeFinderDB and RecipeFinderDB.skill and RecipeFinderDB.skill[key]
+    local db = RecipeFinderDB
+    local trainer = db and db.trainerSkill and db.trainerSkill[key]
+    if trainer then return trainer end
+    local known = db and db.skillTooltip and db.skillTooltip[key]
     if known then return known end
-    if key and key > 0 then
+    if key and key > 0 and db and db.skillTooltip then
         local ok, rank = pcall(ReadSkillFromItem, key)
         if ok and rank then
-            RecipeFinderDB.skill[key] = rank
+            db.skillTooltip[key] = rank
             return rank
         end
     end
@@ -840,7 +884,7 @@ local function CacheTrainerWindow()
         local key = category ~= "header" and ((product and byProduct[product]) or (name and bySpellName[name]))
         if key then
             local _, rank = GetTrainerServiceSkillReq(i)
-            if rank and rank > 0 then RecipeFinderDB.skill[key] = rank end
+            if rank and rank > 0 then RecipeFinderDB.trainerSkill[key] = rank end
         end
     end
 end
@@ -907,44 +951,106 @@ local function CmdTarget()
     end
 end
 
--- /rfinder frame: describe el elemento de la interfaz que hay bajo el ratón
--- (nombre, tipo y texturas, también de sus hijos). Sirve para copiar el
--- aspecto de las ventanas del juego. Pon el ratón encima y escribe el comando
--- (con Intro, sin mover el ratón).
-local function CmdFrame()
-    local focus = GetMouseFoci and GetMouseFoci()[1] or (GetMouseFocus and GetMouseFocus())
-    if not focus or focus == WorldFrame then
-        print("RecipeFinder: no mouse frame")
-        return
+-- /rfinder frame [NombreDeVentana]: describe un elemento de la interfaz del
+-- juego (nombre, tipo, tamaño, posición, texturas y textos, también de sus
+-- hijos). Sirve para copiar el aspecto de las ventanas del juego.
+--   * Sin nombre: el elemento bajo el ratón (pon el ratón encima y pulsa
+--     Intro sin moverlo), con sus hijos. Las primeras líneas salen en el
+--     chat y todo se guarda como abajo.
+--   * Con nombre (p. ej. ProfessionsFrame, o una ruta con puntos como
+--     ProfessionsFrame.CraftingPage.RecipeList): esa ventana entera, con todos sus
+--     hijos. Se guarda en RecipeFinderDB.frameDump (en
+--     WTF/.../SavedVariables/RecipeFinder.lua al hacer /reload o salir).
+local function CmdFrame(name)
+    local root, toChat
+    if name and name ~= "" then
+        -- Admite rutas con puntos: ProfessionsFrame.CraftingPage.RecipeList
+        root = _G
+        for key in name:gmatch("[^%.]+") do
+            root = type(root) == "table" and root[key] or nil
+        end
+        if type(root) ~= "table" or not root.GetObjectType then
+            print("RecipeFinder: no frame named " .. name)
+            return
+        end
+    else
+        root = GetMouseFoci and GetMouseFoci()[1] or (GetMouseFocus and GetMouseFocus())
+        toChat = true
+        if not root or root == WorldFrame then
+            print("RecipeFinder: no mouse frame")
+            return
+        end
     end
+    -- Todo se guarda en RecipeFinderDB.frameDump; con el ratón, además, las
+    -- primeras líneas salen en el chat.
+    local lines = {}
+    local function Out(s)
+        lines[#lines + 1] = s
+        if toChat and #lines <= 12 then print(s) end
+    end
+    local function NameOf(obj)
+        if not obj then return "nil" end
+        return ns.Plain(obj.GetDebugName and obj:GetDebugName() or obj:GetName()) or "?"
+    end
+    local function Anchors(obj)
+        local parts = {}
+        for i = 1, (obj.GetNumPoints and obj:GetNumPoints() or 0) do
+            local p, rel, rp, x, y = obj:GetPoint(i)
+            parts[#parts + 1] = ("%s>%s.%s(%.0f,%.0f)"):format(p or "?", rel and NameOf(rel) or "parent", rp or "?", x or 0, y or 0)
+        end
+        return table.concat(parts, " ")
+    end
+    local maxDepth = toChat and 4 or 8
     local function Dump(f, indent, depth)
+        if #lines > 4000 then return end
         local w, h = f:GetSize()
-        print(("%s%s [%s] %dx%d"):format(indent, ns.Plain(f:GetName()) or "?", f:GetObjectType(), w or 0, h or 0))
+        Out(("%s%s [%s] %dx%d shown=%s strata=%s @ %s"):format(indent, NameOf(f), f:GetObjectType(),
+            w or 0, h or 0, tostring(f:IsShown()), f.GetFrameStrata and f:GetFrameStrata() or "?", Anchors(f)))
         for _, r in ipairs({ f:GetRegions() }) do
+            local rw, rh = r:GetSize()
             if r:IsObjectType("Texture") then
-                local rw, rh = r:GetSize()
-                local l, t, ri, b = r:GetTexCoord()
-                print(("%s  %s %s atlas=%s tex=%s %dx%d shown=%s tc=%.2f,%.2f,%.2f,%.2f"):format(indent,
-                    r:GetDrawLayer() or "?", ns.Plain(r:GetDebugName()) or "",
-                    tostring(r.GetAtlas and r:GetAtlas()), tostring(r:GetTexture()),
-                    rw or 0, rh or 0, tostring(r:IsShown()), l or 0, t or 0, ri or 0, b or 0))
+                local l, t, _, _, _, _, ri, b = r:GetTexCoord()
+                local cr, cg, cb, ca = r:GetVertexColor()
+                Out(("%s  TEX %s %s atlas=%s tex=%s %dx%d shown=%s tc=%.2f,%.2f,%.2f,%.2f color=%.2f,%.2f,%.2f,%.2f blend=%s @ %s"):format(
+                    indent, r:GetDrawLayer() or "?", NameOf(r), tostring(r.GetAtlas and r:GetAtlas()),
+                    tostring(r:GetTexture()), rw or 0, rh or 0, tostring(r:IsShown()),
+                    l or 0, t or 0, ri or 0, b or 0, cr or 1, cg or 1, cb or 1, ca or 1,
+                    tostring(r:GetBlendMode()), Anchors(r)))
+            elseif r:IsObjectType("FontString") then
+                local font, size, flags = r:GetFont()
+                local cr, cg, cb = r:GetTextColor()
+                local obj = r:GetFontObject()
+                Out(("%s  TEXT %s %s fontObject=%s font=%s size=%.0f flags=%s color=%.2f,%.2f,%.2f text=%q @ %s"):format(
+                    indent, r:GetDrawLayer() or "?", NameOf(r), obj and NameOf(obj) or "nil", tostring(font),
+                    size or 0, tostring(flags), cr or 1, cg or 1, cb or 1,
+                    tostring(ns.Plain(r:GetText()) or ""):sub(1, 40), Anchors(r)))
             end
         end
-        if depth < 2 then
-            for _, child in ipairs({ f:GetChildren() }) do Dump(child, indent .. "  ", depth + 1) end
+        if depth < maxDepth then
+            for _, child in ipairs({ f:GetChildren() }) do
+                -- Un error en un elemento raro no corta el resto del volcado.
+                local ok, err = pcall(Dump, child, indent .. "  ", depth + 1)
+                if not ok then Out(indent .. "  ERROR " .. tostring(err)) end
+            end
         end
     end
-    Dump(focus, "", 0)
-    if focus:GetParent() then
-        print("parent: " .. (ns.Plain(focus:GetParent():GetName()) or "?"))
-    end
+    Dump(root, "", 0)
+    if root:GetParent() then Out("parent: " .. NameOf(root:GetParent())) end
+    RecipeFinderDB.frameDump = lines
+    print(("RecipeFinder: %d lines saved for %s. /reload to write them to the SavedVariables file."):format(
+        #lines, NameOf(root)))
 end
 
 SLASH_RECIPEFINDER1 = "/recipefinder"
 SLASH_RECIPEFINDER2 = "/rfinder"
 SlashCmdList.RECIPEFINDER = function(msg)
-    msg = strtrim(msg or ""):lower()
-    if msg == "debug" then
+    msg = strtrim(msg or "")
+    -- El nombre de una ventana distingue mayúsculas: se mira antes de pasar a minúsculas.
+    local frameName = msg:match("^[Ff][Rr][Aa][Mm][Ee]%s+(%S+)$")
+    msg = msg:lower()
+    if frameName then
+        CmdFrame(frameName)
+    elseif msg == "debug" then
         CmdDebug()
     elseif msg == "target" then
         CmdTarget()

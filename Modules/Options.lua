@@ -47,6 +47,27 @@ function ns.BuildOptions(parent)
         previous = cb
     end
 
+    -- Crédito de los datos (lo exige ForeverDB) con el enlace en una caja de
+    -- texto para copiarlo (el juego no abre webs).
+    local credit = parent:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+    credit:SetPoint("TOPLEFT", previous, "BOTTOMLEFT", 2, -28)
+    credit:SetText(L.DATA_CREDIT)
+    local url = CreateFrame("EditBox", nil, parent, "InputBoxTemplate")
+    url:SetSize(170, 20)
+    url:SetPoint("LEFT", credit, "RIGHT", 12, 0)
+    url:SetAutoFocus(false)
+    url:SetText("https://foreverdb.net")
+    url:SetCursorPosition(0)
+    -- Sólo lectura: si lo cambian, se vuelve a poner.
+    url:SetScript("OnTextChanged", function(self, user)
+        if user then self:SetText("https://foreverdb.net"); self:HighlightText() end
+    end)
+    url:SetScript("OnEditFocusGained", function(self) self:HighlightText() end)
+    url:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+    local creditDesc = parent:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
+    creditDesc:SetPoint("TOPLEFT", credit, "BOTTOMLEFT", 0, -6)
+    creditDesc:SetText(L.DATA_CREDIT_DESC .. " " .. L.DATA_CREDIT_COPY)
+
     -- Al mostrarse, marcar las casillas según las opciones guardadas (así las
     -- dos copias, la del addon y la del menú del juego, siempre coinciden).
     parent:SetScript("OnShow", function()

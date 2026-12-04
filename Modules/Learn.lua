@@ -370,7 +370,7 @@ local function OnMerchant()
         local itemID = ItemIDFromLink(GetMerchantItemLink(i))
         local prof = RecipeProfession(itemID)
         if prof then
-            local _, _, _, _, numAvailable = GetMerchantItemInfo(i)
+            local numAvailable = ns.GetMerchantStock(i)
             local limited = numAvailable and numAvailable >= 0
             RecordRecipe(itemID, prof, (limited and "limited:" or "vendor:") .. npcID)
             any = true

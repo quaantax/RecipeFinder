@@ -13,9 +13,7 @@ Locales\esES.lua
 
 Core.lua
 
-Data\Recipes.lua
-Data\WorldDrops.lua
-Data\Questie.lua
+Data\ForeverDB.lua
 Data\Locale_deDE.lua
 Data\Locale_esES.lua
 Data\Locale_frFR.lua
