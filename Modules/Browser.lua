@@ -1011,8 +1011,18 @@ local function CreateBrowser()
     local title = CreateFrame("Button", nil, f)
     title:SetHeight(20)
     title:SetPoint("TOP", 0, -2)
-    -- Por encima del marco de metal (que es un hijo de la ventana y lo tapaba).
-    title:SetFrameLevel(f:GetFrameLevel() + 20)
+    -- Por encima del marco de metal y de la barra de título de la plantilla
+    -- (hijos de la ventana que pueden quedar más altos y lo tapaban). Se
+    -- vuelve a hacer al abrir la ventana, por si el juego cambia los niveles.
+    local function RaiseTitle()
+        local top = f:GetFrameLevel()
+        for _, part in ipairs({ f.NineSlice, f.TitleContainer, f.PortraitContainer, f.CloseButton }) do
+            if part and part.GetFrameLevel then top = math.max(top, part:GetFrameLevel()) end
+        end
+        title:SetFrameLevel(top + 5)
+    end
+    RaiseTitle()
+    f.RaiseTitle = RaiseTitle
     title.text = title:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
     title.text:SetPoint("LEFT")
     title.arrow = title:CreateTexture(nil, "ARTWORK")
@@ -1650,6 +1660,7 @@ local function CreateBrowser()
     f:SetScript("OnShow", function()
         ns.ScanProfessions()
         if state.char and not RecipeFinderDB.chars[state.char] then state.char = nil end
+        f.RaiseTitle()
         UpdateTitle()
         UpdateProfessionButtons()
         Refresh()
