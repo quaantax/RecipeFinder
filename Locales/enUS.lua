@@ -112,6 +112,9 @@ ns.L = setmetatable({
 
     -- Mapa
     CLICK_FOR_MAP = "Click: show on map and set waypoint",
+    CHANCE_CLASSIC = "~ Classic drop chance: it may be different in Forever.",
+    CHANCE_FOREVER = "Drop chance measured in Forever over %d kills.",
+    CHANCE_FOREVERDB = "Drop chance from ForeverDB.",
     WAYPOINT_SET = "Waypoint set in %s: %s",
     NO_WAYPOINT_API = "%s: %s (this client doesn't support waypoints; install TomTom to get them)",
     NO_MAP_POSITION = "The map position of %s is unknown.",

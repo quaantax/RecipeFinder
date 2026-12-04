@@ -113,6 +113,9 @@ local texts = {
 
     -- Mapa
     CLICK_FOR_MAP = "Clic: ver en el mapa y poner marcador",
+    CHANCE_CLASSIC = "~ Probabilidad de Classic: en Forever puede ser distinta.",
+    CHANCE_FOREVER = "Probabilidad medida en Forever en %d muertes.",
+    CHANCE_FOREVERDB = "Probabilidad de ForeverDB.",
     WAYPOINT_SET = "Marcador puesto en %s: %s",
     NO_WAYPOINT_API = "%s: %s (este cliente no permite marcadores; instala TomTom para tenerlos)",
     NO_MAP_POSITION = "No se conoce la posición de %s en el mapa.",

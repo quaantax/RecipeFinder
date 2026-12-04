@@ -10,12 +10,11 @@ local function QualityColor(quality)
 end
 
 -- Sin probabilidad (fuentes vistas por ti, ver Learn.lua): texto vacío.
-local function FormatChance(chance)
+-- classic: es el dato de Classic (puede ser distinto en Forever): "~" delante.
+local function FormatChance(chance, classic)
     if not chance or chance <= 0 then return "" end
-    if chance >= 1 then
-        return ("%d%%"):format(chance + 0.5)
-    end
-    return ("%.2f%%"):format(chance)
+    local text = chance >= 1 and ("%d%%"):format(chance + 0.5) or ("%.2f%%"):format(chance)
+    return classic and ("~" .. text) or text
 end
 
 ---------------------------------------------------------------------------
@@ -36,9 +35,9 @@ local function AddMobLines(tooltip, unit)
                 tooltip:AddLine(L.DROPS_RECIPE, 0.2, 0.8, 1)
                 headerAdded = true
             end
-            local chance
+            local chance, classic
             for _, s in ipairs(recipe.sources) do
-                if s.type == "drop" and s.npc == npcID then chance = s.chance end
+                if s.type == "drop" and s.npc == npcID then chance, classic = s.chance, s.classic end
             end
             -- En rojo si todavía no tienes nivel de profesión suficiente.
             local rank = ns.playerProfessions[recipe.prof] or 0
@@ -46,7 +45,7 @@ local function AddMobLines(tooltip, unit)
             local skillText = rank < skill and ("|cffff4040(" .. skill .. ")|r ") or ""
             tooltip:AddDoubleLine(
                 "  " .. QualityColor(recipe.quality) .. ns.GetRecipeName(itemID) .. "|r",
-                skillText .. FormatChance(chance),
+                skillText .. FormatChance(chance, classic),
                 1, 1, 1, 1, 1, 1)
         end
     end
@@ -136,7 +135,7 @@ local function AddItemLines(tooltip, itemID)
         end
         shown = shown + 1
         if s.type == "drop" then
-            tooltip:AddDoubleLine("  " .. NpcName(s.npc), FormatChance(s.chance), 1, 1, 1, 1, 1, 1)
+            tooltip:AddDoubleLine("  " .. NpcName(s.npc), FormatChance(s.chance, s.classic), 1, 1, 1, 1, 1, 1)
         elseif s.type == "world" then
             tooltip:AddDoubleLine("  " .. L.WORLD_DROP:format(s.minLevel, s.maxLevel),
                 FormatChance(s.chance), 1, 1, 1, 1, 1, 1)
@@ -150,7 +149,7 @@ local function AddItemLines(tooltip, itemID)
         elseif s.type == "object" then
             local o = ns.Data.objects[s.object]
             tooltip:AddDoubleLine("  " .. L.CAT_OBJECT .. ": " .. (o and o.name or s.object),
-                FormatChance(s.chance), 1, 1, 1, 1, 1, 1)
+                FormatChance(s.chance, s.classic), 1, 1, 1, 1, 1, 1)
         elseif s.type == "container" then
             tooltip:AddDoubleLine("  " .. L.CAT_CONTAINER .. ": " .. ns.GetContainerName(s.item),
                 FormatChance(s.chance), 1, 1, 1, 1, 1, 1)

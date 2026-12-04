@@ -190,10 +190,19 @@ local function ColorText(hex, text)
 end
 
 -- Sin probabilidad (fuentes vistas por ti, ver Learn.lua): nil.
-local function FormatChance(chance)
+-- classic: es el dato de Classic (puede ser distinto en Forever): "~" delante.
+local function FormatChance(chance, classic)
     if not chance or chance <= 0 then return nil end
-    if chance >= 1 then return ("%d%%"):format(chance + 0.5) end
-    return ("%.2f%%"):format(chance)
+    local text = chance >= 1 and ("%d%%"):format(chance + 0.5) or ("%.2f%%"):format(chance)
+    return classic and ("~" .. text) or text
+end
+
+-- Explicación de dónde sale un % (al pasar el ratón por la fila).
+local function ChanceOrigin(chance, classic, kills)
+    if not chance or chance <= 0 then return nil end
+    if classic then return L.CHANCE_CLASSIC end
+    if kills and kills > 0 then return L.CHANCE_FOREVER:format(kills) end
+    return L.CHANCE_FOREVERDB
 end
 
 -- Nombre del NPC y, aparte, "(nivel 28, élite)".
@@ -246,7 +255,7 @@ local function GroupByName(sources, getName, hasPosition)
         -- Para cofres contamos sitios del mundo, no variantes del cofre.
         local obj = s.object and ns.Data.objects[s.object]
         g.count = g.count + (obj and obj.spawnCount or 1)
-        g.chance = math.max(g.chance, s.chance or 0)
+        if (s.chance or 0) > g.chance then g.chance, g.classic = s.chance, s.classic end
         if not g.id or (hasPosition and not hasPosition(g.id) and hasPosition(id)) then g.id = id end
     end
     table.sort(order, function(a, b) return a.chance > b.chance end)
@@ -288,9 +297,16 @@ local function BuildDetailBlocks(itemID)
         flush()
         blocks[#blocks + 1] = e
     end
-    local function chanceText(chance)
-        local text = FormatChance(chance)
-        return text and ColorText("ffd100", text)
+    -- % en dorado (los de Classic, con "~" y un dorado más apagado).
+    local function chanceText(chance, classic)
+        local text = FormatChance(chance, classic)
+        return text and ColorText(classic and "c9a74a" or "ffd100", text)
+    end
+    -- Fila con % y su explicación al pasar el ratón.
+    local function chanceEntry(name, sub, chance, classic, kills, kind, id)
+        local e = Entry(name, sub, chanceText(chance, classic), kind, id)
+        e.chanceTip = ChanceOrigin(chance, classic, kills)
+        return e
     end
 
     local rank = ViewProfs()[recipe.prof] or 0
@@ -317,7 +333,7 @@ local function BuildDetailBlocks(itemID)
             function(id) return ns.HasPlacePosition(ns.Data.objects[id]) end)
         for _, g in ipairs(groups) do
             local places = g.count > 1 and L.N_PLACES:format(g.count) or ""
-            entry(Entry(g.name, places, chanceText(g.chance), "obj", g.id))
+            entry(chanceEntry(g.name, places, g.chance, g.classic, nil, "obj", g.id))
         end
     end
 
@@ -325,7 +341,7 @@ local function BuildDetailBlocks(itemID)
     if #containers > 0 then
         header("container", CATEGORIES.container.icon, L.FOUND_IN_CONTAINERS)
         for _, g in ipairs(GroupByName(containers, ContainerName)) do
-            entry(Entry(g.name, "", chanceText(g.chance)))
+            entry(chanceEntry(g.name, "", g.chance, g.classic))
         end
     end
 
@@ -344,7 +360,7 @@ local function BuildDetailBlocks(itemID)
         header("drop", recipe.bop and BOP_ICON or CATEGORIES.loot.icon, L.DROPPED_BY)
         for _, s in ipairs(drops) do
             local name, sub = NpcParts(s.npc)
-            entry(Entry(name, sub, chanceText(s.chance), "npc", s.npc))
+            entry(chanceEntry(name, sub, s.chance, s.classic, s.kills, "npc", s.npc))
         end
     end
 
@@ -363,9 +379,11 @@ local function BuildDetailBlocks(itemID)
             local list = ns.Data.worldDrops and ns.Data.worldDrops[itemID] or {}
             local total = #list / 2
             for i = 1, math.min(state.worldShown, total) do
+                -- % negativo: el de Classic.
                 local npcID, chance = list[i * 2 - 1], list[i * 2]
+                local classic = chance < 0
                 local name, sub = NpcParts(npcID)
-                entry(Entry(name, sub, chanceText(chance), "npc", npcID))
+                entry(chanceEntry(name, sub, math.abs(chance), classic, nil, "npc", npcID))
             end
             if total > state.worldShown then
                 add(("  |Hrfinder:more|h|cff4da6ff[%s]|r|h"):format(
@@ -528,9 +546,14 @@ local function CreateEntryRow(parent)
         if self.clickable then ns.ShowPlaceOnMap(self.kind, self.id) end
     end)
     r:SetScript("OnEnter", function(self)
-        if not self.clickable then return end
+        if not (self.clickable or self.chanceTip) then return end
         tip:SetOwner(self, "ANCHOR_CURSOR")
-        tip:SetText(L.CLICK_FOR_MAP)
+        if self.chanceTip then
+            tip:SetText(self.chanceTip, 1, 0.82, 0, 1, true)
+            if self.clickable then tip:AddLine(L.CLICK_FOR_MAP, 1, 1, 1) end
+        else
+            tip:SetText(L.CLICK_FOR_MAP)
+        end
         tip:Show()
     end)
     r:SetScript("OnLeave", function() tip:Hide() end)
@@ -581,7 +604,7 @@ function UpdateDetail(keepScroll)
                 r.loc:SetText(block.clickable and ColorText("4da6ff", block.loc)
                     or ColorText("888888", block.loc or L.UNKNOWN_LOCATION))
             end
-            r.kind, r.id, r.clickable = block.kind, block.id, block.clickable
+            r.kind, r.id, r.clickable, r.chanceTip = block.kind, block.id, block.clickable, block.chanceTip
             r:Show()
             y = y + r:GetHeight() + 1
         elseif block.header then

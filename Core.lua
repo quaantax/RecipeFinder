@@ -456,7 +456,7 @@ function ns.IsSourceAvailable(source)
     -- Si no sabemos la facción del personaje, mejor no ocultar nada.
     if not mine then return true end
     local faction
-    if source.type == "vendor" then
+    if source.type == "vendor" or source.type == "trainer" then
         local npc = ns.Data.npcs[source.npc]
         faction = npc and npc.faction
     elseif source.type == "quest" then

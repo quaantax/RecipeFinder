@@ -84,15 +84,31 @@ const objects = new Map();
 const objectByName = new Map(); // nombre -> [ids]
 let nextObjectID = OBJECT_ID_BASE;
 
+// Capitales (uiMapID): un NPC "de ambas" facciones que está en una capital
+// sólo lo puede usar en la práctica esa facción.
+const CAPITAL_SIDE = { 1453: "A", 1455: "A", 1457: "A", 1454: "H", 1456: "H", 1458: "H" };
+
+// Facción de un NPC de ForeverDB. Si dice "Both", miramos Questie (algunos
+// sí son de una facción) y si está en una capital.
+function npcSide(v, qn) {
+    const s = side(v.faction);
+    if (s) return s;
+    const fr = qn && qn.friendlyToFaction;
+    if (fr === "A" || fr === "H") return fr;
+    return CAPITAL_SIDE[v.mapId] || null;
+}
+
 // NPC de ForeverDB (instructor o vendedor): su posición viene de ForeverDB.
 function placedNpc(v) {
     let n = npcs.get(v.npcId);
     if (!n) {
         const qn = qget("Npc", v.npcId);
         n = { name: v.name, minLevel: qn ? qn.minLevel || 0 : 0, maxLevel: qn ? qn.maxLevel || qn.minLevel || 0 : 0,
-            rank: qn ? qn.rank || 0 : 0, spawnCount: 0, faction: side(v.faction), zspawns: [] };
+            rank: qn ? qn.rank || 0 : 0, spawnCount: 0, faction: npcSide(v, qn), zspawns: [] };
         if (/^NPC \d+$/.test(n.name) && qn && qn.name) n.name = qn.name;
         npcs.set(v.npcId, n);
+    } else if (!n.faction) {
+        n.faction = npcSide(v, qget("Npc", v.npcId)); // ya estaba (p. ej. como quien da una misión)
     }
     if (v.mapId && v.x != null && v.y != null) {
         const z = n.zspawns;
@@ -350,6 +366,44 @@ function questieSources(itemID) {
         }
     }
 
+    // --- Origen de cada % ------------------------------------------------------------
+    // origin: "forever" (medido en Forever, con kills = muertes contadas),
+    // "classic" (dato de Classic, puede cambiar en Forever) o "fdb" (de
+    // ForeverDB sin saber cómo se obtuvo). La lista de recetas de ForeverDB
+    // no lo dice: si su % es igual que el de CMaNGOS, es el de Classic.
+    // "npc:objeto de receta" y "o<objeto>:objeto de receta" -> % en Classic.
+    const classic = new Map();
+    if (fs.existsSync(CLASSIC_RECIPES) && fs.existsSync(CLASSIC_WORLD)) {
+        let item;
+        for (const line of fs.readFileSync(CLASSIC_RECIPES, "utf8").split("\n")) {
+            const m = line.match(/^    \[(-?\d+)\] = \{/);
+            if (m) { item = +m[1]; continue; }
+            for (const d of line.matchAll(/type = "drop", npc = (\d+), chance = ([\d.]+)/g)) {
+                if (+d[2] > 0) classic.set(d[1] + ":" + item, +d[2]);
+            }
+            for (const d of line.matchAll(/type = "object", object = (\d+), chance = ([\d.]+)/g)) {
+                if (+d[2] > 0) classic.set("o" + d[1] + ":" + item, +d[2]);
+            }
+        }
+        for (const m of fs.readFileSync(CLASSIC_WORLD, "utf8").matchAll(/^    \[(\d+)\] = \{ (.*) \},$/gm)) {
+            const v = m[2].split(", ").map(Number);
+            for (let i = 0; i < v.length; i += 2) if (v[i + 1] > 0) classic.set(v[i] + ":" + m[1], v[i + 1]);
+        }
+    } else {
+        console.log("Sin probabilidades de Classic: ejecuta antes node tools/build-data.js");
+    }
+    const sameAsClassic = (key, chance) => classic.has(key) && Math.abs(classic.get(key) - chance) < 0.0051;
+    for (const [id, recipe] of recipes) {
+        for (const s of recipe.sources) {
+            if (!(s.chance > 0)) continue;
+            if (s.type === "drop") s.origin = sameAsClassic(s.npc + ":" + id, s.chance) ? "classic" : "fdb";
+            else if (s.type === "object") s.origin = sameAsClassic("o" + s.object + ":" + id, s.chance) ? "classic" : "fdb";
+        }
+        for (const e of worldDrops.get(id) || []) {
+            if (e[1] > 0) e[2] = sameAsClassic(e[0] + ":" + id, e[1]) ? "classic" : "fdb";
+        }
+    }
+
     // --- Botín de los jefes de mazmorra --------------------------------------------
     // La API de mazmorras da, por jefe, la probabilidad medida en Forever
     // (dropChancePercent, sobre dropChanceKills muertes) y si no, la de Classic.
@@ -363,63 +417,54 @@ function questieSources(itemID) {
                 const recipe = recipes.get(l.itemId);
                 if (!recipe) continue;
                 const measured = l.dropChancePercent > 0 ? l.dropChancePercent : 0;
-                const chance = measured || (l.classicDropChancePercent > 0 ? l.classicDropChancePercent : 0);
+                const classicBoss = l.classicDropChancePercent > 0 ? l.classicDropChancePercent : 0;
+                const kills = l.dropChanceKills || 0;
                 const npc = bossNpc(b.name, dg.name);
                 if (!npc) { bossStats.noNpc.add(b.name); continue; }
-                const better = (old) => (measured ? measured : old > 0 ? old : chance);
+                // Devuelve [%, origen, muertes] nuevos, o null si no cambia.
+                const better = (old) => {
+                    if (measured) return [measured, "forever", kills];
+                    if (!(old > 0) && classicBoss) return [classicBoss, "classic", 0];
+                    return null;
+                };
                 let found = false;
                 for (const s of recipe.sources) {
                     if (s.type === "drop" && s.npc === npc) {
                         found = true;
-                        const c = better(s.chance);
-                        if (c !== s.chance) { bossStats[measured ? "measured" : "classic"]++; s.chance = c; }
+                        const n = better(s.chance);
+                        if (n) { bossStats[n[1] === "forever" ? "measured" : "classic"]++; [s.chance, s.origin, s.kills] = n; }
                     }
                 }
                 for (const e of worldDrops.get(l.itemId) || []) {
                     if (e[0] === npc) {
                         found = true;
-                        const c = better(e[1]);
-                        if (c !== e[1]) { bossStats[measured ? "measured" : "classic"]++; e[1] = c; }
+                        const n = better(e[1]);
+                        if (n) { bossStats[n[1] === "forever" ? "measured" : "classic"]++; [e[1], e[2], e[3]] = n; }
                     }
                 }
                 if (!found) {
-                    recipe.sources.push({ type: "drop", npc: questieNpc(npc, b.name), chance });
+                    const n = better(0) || [0, undefined, 0];
+                    recipe.sources.push({ type: "drop", npc: questieNpc(npc, b.name), chance: n[0], origin: n[1], kills: n[2] });
                     bossStats.added++;
                 }
             }
         }
     }
+
     // --- Probabilidades de Classic (CMaNGOS) donde no hay ninguna --------------
-    // "npc:objeto de receta" -> % en Classic.
-    const classic = new Map();
-    if (fs.existsSync(CLASSIC_RECIPES) && fs.existsSync(CLASSIC_WORLD)) {
-        let item;
-        for (const line of fs.readFileSync(CLASSIC_RECIPES, "utf8").split("\n")) {
-            const m = line.match(/^    \[(-?\d+)\] = \{/);
-            if (m) { item = +m[1]; continue; }
-            for (const d of line.matchAll(/type = "drop", npc = (\d+), chance = ([\d.]+)/g)) {
-                if (+d[2] > 0) classic.set(d[1] + ":" + item, +d[2]);
-            }
-        }
-        for (const m of fs.readFileSync(CLASSIC_WORLD, "utf8").matchAll(/^    \[(\d+)\] = \{ (.*) \},$/gm)) {
-            const v = m[2].split(", ").map(Number);
-            for (let i = 0; i < v.length; i += 2) if (v[i + 1] > 0) classic.set(v[i] + ":" + m[1], v[i + 1]);
-        }
-    } else {
-        console.log("Sin probabilidades de Classic: ejecuta antes node tools/build-data.js");
-    }
     let classicFilled = 0;
     for (const [id, recipe] of recipes) {
         for (const s of recipe.sources) {
             if (s.type === "drop" && !(s.chance > 0) && classic.has(s.npc + ":" + id)) {
                 s.chance = classic.get(s.npc + ":" + id);
+                s.origin = "classic";
                 classicFilled++;
             }
         }
         const list = worldDrops.get(id);
         if (!list) continue;
         for (const e of list) {
-            if (!(e[1] > 0) && classic.has(e[0] + ":" + id)) { e[1] = classic.get(e[0] + ":" + id); classicFilled++; }
+            if (!(e[1] > 0) && classic.has(e[0] + ":" + id)) { e[1] = classic.get(e[0] + ":" + id); e[2] = "classic"; classicFilled++; }
         }
         // "N mobs distintos (hasta X%)": la mayor de la lista.
         for (const s of recipe.sources) {
@@ -432,13 +477,18 @@ function questieSources(itemID) {
     // --- Escribir Lua -------------------------------------------------------------
     const str = (s) => JSON.stringify(s);
     const num = (n) => String(Math.round(n * 1000) / 1000);
+    // Origen del %: classic = true (dato de Classic) o kills = N (medido en
+    // Forever en N muertes). Sin nada: de ForeverDB, sin más detalle.
+    const originLua = (s) => !(s.chance > 0) ? ""
+        : s.origin === "classic" ? ", classic = true"
+        : s.origin === "forever" && s.kills ? `, kills = ${s.kills}` : "";
     const srcLua = (s) => {
         switch (s.type) {
             case "trainer": return `{ type = "trainer", npc = ${s.npc}, cost = ${s.cost} }`;
             case "vendor": return `{ type = "vendor", npc = ${s.npc}${s.limited ? ", limited = true" : ""} }`;
             case "quest": return `{ type = "quest", quest = ${s.quest} }`;
-            case "drop": return `{ type = "drop", npc = ${s.npc}, chance = ${num(s.chance)} }`;
-            case "object": return `{ type = "object", object = ${s.object}, chance = ${num(s.chance)} }`;
+            case "drop": return `{ type = "drop", npc = ${s.npc}, chance = ${num(s.chance)}${originLua(s)} }`;
+            case "object": return `{ type = "object", object = ${s.object}, chance = ${num(s.chance)}${originLua(s)} }`;
             case "container": return `{ type = "container", item = ${s.item}, chance = ${num(s.chance)} }`;
             case "world": return `{ type = "world", mobs = ${s.mobs}, minLevel = ${s.minLevel}, maxLevel = ${s.maxLevel}, chance = ${num(s.chance)} }`;
         }
@@ -481,8 +531,9 @@ function questieSources(itemID) {
     L.push("}");
     L.push("");
     L.push("-- [itemID de la receta] = { npcID, probabilidad, npcID, probabilidad, ... }");
+    L.push("-- Probabilidad negativa: es la de Classic (puede ser distinta en Forever).");
     L.push("D.worldDrops = {");
-    for (const [id, list] of sorted(worldDrops)) L.push(`    [${id}] = { ${list.map(([n, c]) => n + ", " + num(c)).join(", ")} },`);
+    for (const [id, list] of sorted(worldDrops)) L.push(`    [${id}] = { ${list.map(([n, ch, origin]) => n + ", " + num(origin === "classic" && ch > 0 ? -ch : ch)).join(", ")} },`);
     L.push("}");
     L.push("");
     L.push("-- [npcID] = { name, minLevel, maxLevel, rank, spawnCount, faction, spawns, zspawns, dungeon }");
