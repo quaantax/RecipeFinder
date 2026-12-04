@@ -66,6 +66,8 @@ In the **gear tab** (at the bottom of the right edge of the window) and also in 
 | `/rfinder options` | Opens the options tab |
 | `/rfinder target` | Lists the recipes dropped by your target |
 | `/rfinder plates` | Toggles the nameplate icon |
+| `/rfinder welcome` | Shows the first-run notice again |
+| `/rfinder bug` | Shows in chat the version, client build and language to include in a bug report, and opens the options on "About" with the link |
 | `/rfinder debug` | Diagnostics: version, faction, professions and known recipes by method (spell, cache, item, name) |
 | `/rfinder frame [Name]` | Developer helper: describes the UI element under the mouse (name, textures, texts and its children): the first lines go to chat and all of it into `RecipeFinderDB.frameDump` (written to the SavedVariables file on /reload). With a frame name (e.g. `ProfessionsFrame`) or a dotted path (e.g. `ProfessionsFrame.CraftingPage.RecipeList`) it dumps that whole window |
 
@@ -123,7 +125,7 @@ Set the version in `## Version:` in `RecipeFinder.toc` and run:
 node tools/package.js
 ```
 
-It writes `dist/RecipeFinder-<version>.zip` with a `RecipeFinder/` folder inside (unzip it into `Interface/AddOns`). It only contains the TOC, the files it loads and `README.md` (and `LICENSE` if there is one), never `tools/`; it stops if the ForeverDB key appears in any packaged file. `dist/` is ignored by git.
+It writes `dist/RecipeFinder-<version>.zip` with a `RecipeFinder/` folder inside (unzip it into `Interface/AddOns`). It only contains the TOC, the files it loads and `README.md` (and `LICENSE` if there is one), never `tools/`; it stops if the ForeverDB key appears in any packaged file. `dist/` is ignored by git. `CURSEFORGE.md` has the texts to paste on CurseForge (summary, description, changelog and an upload checklist); it is not in the zip.
 
 ## Layout
 
@@ -139,6 +141,7 @@ Modules/Location.lua    Positions of NPCs and chests (zone and x, y); map and wa
 Modules/Tooltip.lua     Lines in mob and recipe tooltips
 Modules/Nameplates.lua  Nameplate icon
 Modules/Options.lua     Options page (window and game menu)
+Modules/Welcome.lua     First-run notice (data may be wrong; report issues on GitHub)
 Modules/Shops.lua       Marks and alerts at vendors and the auction house
 Modules/Learn.lua       Records where the recipes you see in game come from (loot, vendors, quests)
 Modules/Minimap.lua     Minimap button
@@ -166,6 +169,10 @@ tools/build-data.js     Data/Locale_*.lua generator (translated names)
 - Chests that don't spawn anywhere in the world (they only exist as a template in the data) aren't counted as a source.
 
 ## Changelog
+### 0.1.1 (2026-12-04)
+- **Bug reports**: the options' last group is now "About": addon version, the GitHub Issues link to copy and the ForeverDB credit. New `/rfinder bug` command.
+- **First-run notice**: the first time you log in with the addon, a window warns that the data comes from several sources (some from Classic) and may be wrong, and asks to report wrong data or bugs as a GitHub issue (link to copy). It shows once per account; `/rfinder welcome` shows it again, and the same text is in the options under "About".
+
 ### 0.1.0 (2026-12-04)
 First release.
 - **License**: the addon is released under the GPL v3 (`LICENSE` file, also included in the release zip).
@@ -237,6 +244,9 @@ First release.
 - **Window** with list, search box and details.
 - **Tooltips** on mobs and recipe items; profession and known-recipe detection.
 - **Data generator** from CMaNGOS Classic-DB.
+
+## Reporting bugs
+Open an issue at https://github.com/quaantax/RecipeFinder/issues saying what happened and, if a Lua error shows up, paste it (turn them on with `/console scriptErrors 1`). Include what `/rfinder bug` prints (addon version, client build and language). The link is also in the options, under "About".
 
 ## License
 RecipeFinder is free software, released under the **GNU General Public License v3** (see `LICENSE`): you can use, share and modify it, and anything you distribute based on it must be GPL v3 too, with its source.

@@ -121,6 +121,13 @@ function ns.GetRecipeReputation(recipe, itemID)
     return text, (standing or 0) >= recipe.repRank
 end
 
+-- Versión del addon (la del TOC) y dónde avisar de errores.
+ns.ISSUES_URL = "https://github.com/quaantax/RecipeFinder/issues"
+function ns.GetVersion()
+    local get = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
+    return get and get(ADDON_NAME, "Version") or "?"
+end
+
 function ns.GetProfessionName(key)
     return GetSpellName(ns.PROFESSIONS[key]) or key
 end
@@ -1210,6 +1217,18 @@ SlashCmdList.RECIPEFINDER = function(msg)
         CmdFrame()
     elseif msg == "options" or msg == "opciones" then
         ns.OpenOptions()
+    elseif msg == "bug" or msg == "error" then
+        -- Lo que hay que poner al avisar de un error, y el enlace.
+        local _, build = GetBuildInfo()
+        ns.Print(L.BUG_INFO:format(ns.GetVersion(), tostring(build), GetLocale()))
+        ns.Print(L.REPORT_BUG .. " " .. ns.ISSUES_URL)
+        if RecipeFinderDB then
+            RecipeFinderDB.optionsOpen = RecipeFinderDB.optionsOpen or {}
+            RecipeFinderDB.optionsOpen.about = true
+        end
+        ns.OpenOptions()
+    elseif msg == "welcome" or msg == "bienvenida" then
+        ns.ShowWelcome()
     elseif msg == "plates" then
         local value = not ns.GetSetting("nameplates")
         ns.SetSetting("nameplates", value)
