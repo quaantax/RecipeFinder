@@ -22,8 +22,13 @@ const questie = require("./questie.js");
 const places = require("./questie-places.js");
 
 const OFFLINE = process.argv.includes("--offline");
-const ADDONS = path.join(__dirname, "..", "..");
+// Carpeta AddOns del juego (ver tools/wow-path.js): ahí está QuestieDB.
+const ADDONS = require("./wow-path.js").addonsDir();
 const QTOC = path.join(ADDONS, "QuestieDB", "QuestieDB_Forever.toc");
+if (!fs.existsSync(QTOC)) {
+    console.error(`No encuentro QuestieDB en ${ADDONS}. Ejecuta antes "node tools/dev-link.js <carpeta AddOns>" o pon WOW_ADDONS.`);
+    process.exit(1);
+}
 const OUT = path.join(__dirname, "..", "Data", "ForeverDB.lua");
 // Probabilidades de Classic (CMaNGOS) para los drops que ForeverDB deja sin %.
 // Salen de tools/build-data.js (que las escribe en tools/out/); si no están,

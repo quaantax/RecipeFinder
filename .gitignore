@@ -10,3 +10,5 @@ dist/
 .idea/
 Thumbs.db
 .DS_Store
+# TOC de la versión de pruebas (tools/dev-link.js)
+RecipeFinder_Dev.toc

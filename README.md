@@ -90,8 +90,17 @@ The data can still differ from the game, so the addon prefers what the game itse
 - **Names**: recipe, container and profession names come translated from the game. NPC, chest and quest names come translated from AzerothCore in one file per language (`Data/Locale_xxXX.lua`: German, Spanish, French, Korean, Russian, Simplified and Traditional Chinese). Each one only acts with the client in its language and only stores the names that differ from English. With other languages (e.g. Portuguese or Italian) they show in English. In addition, when you see an NPC (mouseover, target or nameplate) the name the game gives is saved and takes precedence over the data.
 - **Character faction**: what your faction can't use is filtered out (trainers, vendors and quests of the other faction). When ForeverDB says an NPC is for both factions, QuestieDB's faction is used if it has one, and NPCs in a capital city count as that city's faction.
 
+### Development setup (repository + installed addon)
+The repository lives outside the game (e.g. `Documents\RecipeFinder`), so the released addon can be installed normally (CurseForge, WowUp) in `AddOns\RecipeFinder`. For testing, run once:
+
+```
+node tools/dev-link.js "G:\World of Warcraft\_forever_\Interface\AddOns" --copy-saved
+```
+
+It writes `RecipeFinder_Dev.toc` (ignored by git and not in the zip) and creates `AddOns\RecipeFinder_Dev` as a link (junction) to the repository, so the game loads "RecipeFinder [Dev]" straight from your working copy. `--copy-saved` copies your saved data to the test version's (`RecipeFinder_Dev.lua`) the first time; after that each version keeps its own. In the game's AddOns list, **enable only one** of the two; the test version warns in chat if both are on. Run the script again after adding files to the TOC.
+
 ### Regenerating the data
-Requires Node.js 18 or newer, a ForeverDB API key and the QuestieDB addon installed next to this one.
+Requires Node.js 18 or newer, a ForeverDB API key and the QuestieDB addon installed in the game. The scripts find the game's `Interface/AddOns` folder through `tools/wow-path.js`: the `WOW_ADDONS` environment variable, the folder saved by `tools/dev-link.js`, or two folders up if the repository is inside `AddOns`.
 
 1. Save the API key in `tools/cache/foreverdb/foreverdb-key.txt`. `tools/cache/` is ignored by git: **never commit the key or put it in the addon**. The scripts never print it.
 2. Run:
@@ -149,6 +158,8 @@ Modules/Browser.lua     Main window: list, filters and details
 tools/foreverdb.js      ForeverDB API client (key, cache, request limit)
 tools/build-foreverdb.js  Data/ForeverDB.lua generator
 tools/package.js        Release zip (dist/RecipeFinder-<version>.zip)
+tools/dev-link.js       Test version linked into the game (RecipeFinder [Dev])
+tools/wow-path.js       Where the game's AddOns folder is
 tools/logo.ps1          Project logo (media/logo.png)
 tools/questie.js        QuestieDB database reader (CBOR inside its .toc)
 tools/questie-places.js QuestieDB positions -> map zone and x, y
@@ -170,6 +181,9 @@ tools/build-data.js     Data/Locale_*.lua generator (translated names)
 - Chests that don't spawn anywhere in the world (they only exist as a template in the data) aren't counted as a source.
 
 ## Changelog
+### Unreleased
+- **Development setup**: the repository can live outside the game; `tools/dev-link.js` links it as "RecipeFinder [Dev]" next to the installed addon, with its own saved data, and it warns if both are enabled.
+
 ### 0.1.1 (2026-12-04)
 - **Bug reports**: the options' last group is now "About": addon version, the GitHub Issues link to copy and the ForeverDB credit. New `/rfinder bug` command.
 - **First-run notice**: the first time you log in with the addon, a window warns that the data comes from several sources (some from Classic) and may be wrong, and asks to report wrong data or bugs as a GitHub issue (link to copy). It shows once per account; `/rfinder welcome` shows it again, and the same text is in the options under "About".

@@ -742,6 +742,13 @@ local function FixCharKey()
 end
 
 function handlers.PLAYER_LOGIN()
+    -- La versión instalada y la de pruebas (RecipeFinder_Dev, ver
+    -- tools/dev-link.js) a la vez chocan entre sí: avisar.
+    local isLoaded = (C_AddOns and C_AddOns.IsAddOnLoaded) or IsAddOnLoaded
+    local other = ADDON_NAME == "RecipeFinder" and "RecipeFinder_Dev" or "RecipeFinder"
+    if ADDON_NAME == "RecipeFinder_Dev" and isLoaded and isLoaded(other) then
+        ns.Print("|cffff4040RecipeFinder y RecipeFinder [Dev] están activados a la vez: desactiva uno en la lista de AddOns.|r")
+    end
     FixCharKey()
     ns.ScanProfessions()
     ns.RememberKnownSpells()
