@@ -20,6 +20,7 @@ A World of Warcraft **Forever** addon (client `_forever_`, Interface `16001`) th
   - Crate: chest or world object (generic chests are grouped by name)
   - Gift: container opened from your bags (boxes, sacks, caches…)
 - **Search box** by name and **filter dropdown** by category (Loot, Chest / object, Container, Quest, Vendor, Trainer; all on by default). Above the filter button, the **Show learned** checkbox adds the recipes you already know to the list, greyed out with a green check (remembered).
+- **Group by slot** checkbox, next to "Show learned" (on by default, remembered): the list is split by the equipment slot of what the recipe makes (Head, Chest, Two-Hand…, in character-sheet order), or by item type for things you can't equip (Potion, Food & Drink…). Enchanting recipes are grouped by the slot in their name (Bracer, Cloak…). Each group has a header with its recipe count; click it to collapse or expand it. The chosen sort order applies inside each group.
 - **Can learn now** checkbox under the list, on the right: hides recipes that need more skill than you have now (remembered). Not applied when viewing a profession you don't have.
 - Recipe tooltip when holding **Shift** over a row (configurable); it appears outside the window so it doesn't cover the details. Shift + click links the recipe in chat.
 - Hovering the **recipe name** (top of the details) shows what it does: the enchantment's effect or the item it makes. Shift + click links it in chat.
@@ -181,7 +182,9 @@ tools/build-data.js     Data/Locale_*.lua generator (translated names)
 - Chests that don't spawn anywhere in the world (they only exist as a template in the data) aren't counted as a source.
 
 ## Changelog
-### Unreleased
+### 0.1.2 (2026-12-05)
+- **Group the list by equipment slot**: new "Group by slot" checkbox above the list (on by default). Recipes are grouped under collapsible headers by the slot of the item they make, by item type when it can't be equipped, or by the slot in the name for enchantments.
+- Fixed the sort arrow and highlight of the list column headers (wrong texture paths).
 - **Development setup**: the repository can live outside the game; `tools/dev-link.js` links it as "RecipeFinder [Dev]" next to the installed addon, with its own saved data, and it warns if both are enabled.
 
 ### 0.1.1 (2026-12-04)

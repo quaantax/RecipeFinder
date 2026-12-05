@@ -508,6 +508,7 @@ ns.DEFAULT_SETTINGS = {
     otherFaction = false, -- mostrar vendedores y misiones de la otra facción
     showKnown = false,    -- incluir en la lista las recetas que ya conoces
     learnableOnly = false, -- sólo las recetas que tu nivel de profesión permite
+    groupBySlot = true,   -- agrupar la lista por pieza de equipo (o tipo de objeto)
     sortBy = "level",     -- columna por la que se ordena la lista: level, name, source
     sortAsc = true,       -- orden ascendente (false = descendente)
     rowTooltipShift = true, -- tooltip de la lista sólo con Mayúsculas pulsada

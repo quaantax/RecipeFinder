@@ -40,6 +40,8 @@ local state = {
     char = nil,         -- personaje que se ve ("Nombre-Reino"); nil = el conectado
     worldShown = 20,    -- cuántos mobs de un drop mundial se muestran
     list = {},          -- itemIDs que pasan los filtros, ya ordenados
+    rows = {},          -- lo que enseña la lista: itemIDs y, si se agrupa, cabeceras
+    collapsedGroups = {}, -- grupos plegados ("profesión:grupo" = true)
 }
 
 -- Personaje cuya lista se está viendo (state.char, clave "Nombre-Reino"):
@@ -133,6 +135,98 @@ local function PassesFilters(recipe)
 end
 
 ---------------------------------------------------------------------------
+-- Agrupar por pieza de equipo
+---------------------------------------------------------------------------
+local GetItemInfoInstant = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
+
+-- Orden de las piezas, de la cabeza a los pies y luego armas y bolsas (el
+-- mismo que la ventana de personaje). La túnica cuenta como pecho.
+local SLOT_ORDER = {
+    "INVTYPE_HEAD", "INVTYPE_NECK", "INVTYPE_SHOULDER", "INVTYPE_CLOAK", "INVTYPE_CHEST",
+    "INVTYPE_BODY", "INVTYPE_TABARD", "INVTYPE_WRIST", "INVTYPE_HAND", "INVTYPE_WAIST",
+    "INVTYPE_LEGS", "INVTYPE_FEET", "INVTYPE_FINGER", "INVTYPE_TRINKET",
+    "INVTYPE_WEAPON", "INVTYPE_2HWEAPON", "INVTYPE_WEAPONMAINHAND", "INVTYPE_WEAPONOFFHAND",
+    "INVTYPE_SHIELD", "INVTYPE_HOLDABLE", "INVTYPE_RANGED", "INVTYPE_RANGEDRIGHT",
+    "INVTYPE_THROWN", "INVTYPE_AMMO", "INVTYPE_BAG", "INVTYPE_QUIVER",
+}
+local SLOT_RANK = {}
+for i, slot in ipairs(SLOT_ORDER) do SLOT_RANK[slot] = i end
+local SLOT_ALIAS = { INVTYPE_ROBE = "INVTYPE_CHEST" }
+
+-- Grupo de una receta: { key, label, order }. Se calcula una vez y se guarda.
+--   * Si fabrica algo equipable: la pieza (Cabeza, Pecho, Dos manos...).
+--   * Si fabrica otra cosa: el tipo de objeto (Poción, Comida y bebida...).
+--   * Encantamientos (no fabrican objeto): lo que hay antes de " - " o ":"
+--     en el nombre ("Brazales", "Capa"...).
+--   * Si no se sabe: "Otros", al final.
+local groupCache = {}
+local function GetRecipeGroup(itemID)
+    local g = groupCache[itemID]
+    if g then return g end
+    local recipe = ns.Data.recipes[itemID]
+    local product = recipe and recipe.product or 0
+    if product > 0 and GetItemInfoInstant then
+        local _, itemType, itemSubType, equipLoc = GetItemInfoInstant(product)
+        equipLoc = SLOT_ALIAS[equipLoc] or equipLoc
+        if equipLoc and SLOT_RANK[equipLoc] and _G[equipLoc] then
+            g = { key = equipLoc, label = _G[equipLoc], order = SLOT_RANK[equipLoc] }
+        elseif itemSubType and itemSubType ~= "" then
+            g = { key = "type:" .. itemSubType, label = itemSubType, order = 100 }
+        elseif itemType and itemType ~= "" then
+            g = { key = "type:" .. itemType, label = itemType, order = 100 }
+        end
+    elseif recipe and recipe.prof == "enchanting" then
+        local short = ns.GetRecipeShortName(itemID)
+        local part = short:match("^(.-)%s+%-%s+") or short:match("^(.-):")
+        if part and part ~= "" then
+            part = part:gsub("^%l", string.upper)
+            g = { key = "ench:" .. part:lower(), label = part, order = 100 }
+        end
+    end
+    -- Sin información (p. ej. el objeto aún no está en la caché): no se
+    -- guarda, para volver a intentarlo la próxima vez.
+    if not g then return { key = "other", label = L.GROUP_OTHER, order = 1000 } end
+    groupCache[itemID] = g
+    return g
+end
+
+-- Filas de la lista a partir de state.list (ya ordenada): sin agrupar, las
+-- recetas tal cual; agrupando, una cabecera por grupo con sus recetas debajo
+-- (si no está plegado). Dentro de cada grupo se respeta el orden elegido.
+local function BuildRows()
+    wipe(state.rows)
+    if not ns.GetSetting("groupBySlot") then
+        for i, itemID in ipairs(state.list) do state.rows[i] = itemID end
+        return
+    end
+    local groups, order = {}, {}
+    for _, itemID in ipairs(state.list) do
+        local info = GetRecipeGroup(itemID)
+        local g = groups[info.key]
+        if not g then
+            g = { key = info.key, label = info.label, order = info.order, items = {} }
+            groups[info.key] = g
+            order[#order + 1] = g
+        end
+        g.items[#g.items + 1] = itemID
+    end
+    table.sort(order, function(a, b)
+        if a.order ~= b.order then return a.order < b.order end
+        return a.label < b.label
+    end)
+    for _, g in ipairs(order) do
+        local collapseKey = (state.prof or "") .. ":" .. g.key
+        local collapsed = state.collapsedGroups[collapseKey] or false
+        state.rows[#state.rows + 1] = {
+            header = collapseKey, label = g.label, count = #g.items, collapsed = collapsed,
+        }
+        if not collapsed then
+            for _, itemID in ipairs(g.items) do state.rows[#state.rows + 1] = itemID end
+        end
+    end
+end
+
+---------------------------------------------------------------------------
 -- Filtrado y ordenación
 ---------------------------------------------------------------------------
 local function RebuildList()
@@ -180,6 +274,7 @@ local function RebuildList()
         if name[a] ~= name[b] then return name[a] < name[b] end
         return a < b
     end)
+    BuildRows()
 end
 
 ---------------------------------------------------------------------------
@@ -678,15 +773,26 @@ end
 
 local function UpdateList()
     local scroll = frame.scroll
-    FauxScrollFrame_Update(scroll, #state.list, NUM_ROWS, ROW_HEIGHT)
+    FauxScrollFrame_Update(scroll, #state.rows, NUM_ROWS, ROW_HEIGHT)
     local offset = FauxScrollFrame_GetOffset(scroll)
     local rank = ViewProfs()[state.prof] or 0
 
     for i, row in ipairs(frame.rows) do
-        local itemID = state.list[offset + i]
-        if itemID then
+        local entry = state.rows[offset + i]
+        local itemID = type(entry) == "number" and entry or nil
+        row:SetHeaderMode(type(entry) == "table")
+        if type(entry) == "table" then
+            -- Cabecera de grupo: nombre, cuántas recetas tiene y -/+.
+            row.itemID = nil
+            row.groupKey = entry.header
+            row.groupLabel:SetText(entry.label)
+            row.groupCount:SetText(entry.count)
+            row.SetGroupCollapsed(entry.collapsed)
+            row:Show()
+        elseif itemID then
             local recipe = ns.Data.recipes[itemID]
             row.itemID = itemID
+            row.groupKey = nil
             row.icon:SetTexture(ns.GetRecipeIcon(itemID))
             local known = ViewKnown(recipe)
             row.icon:SetDesaturated(known)
@@ -728,6 +834,7 @@ local function UpdateList()
             row.selected:SetShown(itemID == state.selected)
             row:Show()
         else
+            row.groupKey = nil
             row:Hide()
         end
     end
@@ -936,7 +1043,67 @@ local function CreateRow(parent, index)
         row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
     end
 
+    -- Cabecera de grupo (al agrupar por pieza de equipo): la misma fila, con
+    -- el fondo de las cabeceras de la lista de recetas del juego, el nombre
+    -- del grupo, cuántas recetas tiene y el -/+ para plegarlo.
+    local group = CreateFrame("Frame", nil, row)
+    group:SetAllPoints()
+    group:Hide()
+    local groupBg = group:CreateTexture(nil, "BACKGROUND")
+    groupBg:SetAllPoints()
+    if RECIPE_HEADER then
+        groupBg:SetAtlas("common-button-list-collapseExpand")
+    else
+        groupBg:SetColorTexture(0.12, 0.18, 0.28, 0.7)
+    end
+    local toggleSlot = CreateFrame("Frame", nil, group)
+    toggleSlot:SetSize(16, 16)
+    toggleSlot:SetPoint("RIGHT", -4, 0)
+    local toggleH = group:CreateTexture(nil, "OVERLAY")
+    local toggleV = group:CreateTexture(nil, "OVERLAY")
+    if RECIPE_HEADER then
+        toggleH:SetAtlas("common-button-list-minus", true)
+        toggleV:SetAtlas("common-button-list-minus", true)
+        toggleV:SetRotation(math.pi / 2)
+    else
+        toggleH:SetSize(14, 14)
+        toggleV:SetSize(14, 14)
+    end
+    toggleH:SetPoint("CENTER", toggleSlot)
+    toggleV:SetPoint("CENTER", toggleSlot)
+    function row.SetGroupCollapsed(collapsed)
+        if RECIPE_HEADER then
+            toggleV:SetShown(collapsed and true or false)
+        else
+            toggleH:SetTexture(collapsed and "Interface\\Buttons\\UI-PlusButton-Up" or "Interface\\Buttons\\UI-MinusButton-Up")
+            toggleV:Hide()
+        end
+    end
+    row.groupLabel = group:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    row.groupLabel:SetPoint("LEFT", 8, 0)
+    row.groupCount = group:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    row.groupCount:SetPoint("RIGHT", toggleSlot, "LEFT", -6, 0)
+
+    -- Cambia la fila entre receta y cabecera de grupo.
+    function row:SetHeaderMode(isHeader)
+        group:SetShown(isHeader)
+        self.icon:SetShown(not isHeader)
+        self.name:SetShown(not isHeader)
+        self.skill:SetShown(not isHeader)
+        if isHeader then
+            self.selected:Hide()
+            for _, icon in ipairs(self.catIcons) do icon:Hide() end
+        end
+    end
+
     row:SetScript("OnClick", function(self)
+        -- Cabecera: plegar o desplegar el grupo.
+        if self.groupKey then
+            state.collapsedGroups[self.groupKey] = not state.collapsedGroups[self.groupKey] or nil
+            BuildRows()
+            UpdateList()
+            return
+        end
         -- Mayúsculas + clic: enlazar la receta en el chat.
         if IsModifiedClick("CHATLINK") then
             local link
@@ -975,6 +1142,7 @@ local function CreateRow(parent, index)
     end
 
     row:SetScript("OnEnter", function(self)
+        if self.groupKey then return end -- cabecera de grupo: sin tooltip
         if not ns.GetSetting("rowTooltipShift") then
             ShowRowTooltip(self)
             return
@@ -1306,6 +1474,29 @@ local function CreateBrowser()
     -- Que también se pueda pulsar en el texto.
     knownCb:SetHitRectInsets(0, -(20 + knownText:GetStringWidth() + 4), 0, 0)
 
+    -- Casilla "Agrupar por pieza", a la derecha de la anterior (también se
+    -- guarda en las opciones).
+    local groupCb = CreateFrame("CheckButton", nil, page, "UICheckButtonTemplate")
+    groupCb:SetSize(26, 26)
+    groupCb:SetPoint("LEFT", knownText, "RIGHT", 12, 0)
+    groupCb:SetChecked(ns.GetSetting("groupBySlot"))
+    groupCb:SetScript("OnClick", function(self)
+        ns.SetSetting("groupBySlot", self:GetChecked() and true or false)
+        Refresh()
+    end)
+    local groupText = groupCb:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    groupText:SetPoint("LEFT", groupCb, "RIGHT", 2, 0)
+    groupText:SetText(L.GROUP_BY_SLOT)
+    groupCb:SetHitRectInsets(0, -(groupText:GetStringWidth() + 4), 0, 0)
+    groupCb:SetScript("OnEnter", function(self)
+        tip:SetOwner(self, "ANCHOR_TOP")
+        tip:SetText(L.GROUP_BY_SLOT)
+        tip:AddLine(L.GROUP_BY_SLOT_DESC, 1, 1, 1, true)
+        tip:Show()
+    end)
+    groupCb:SetScript("OnLeave", function() tip:Hide() end)
+    f.groupCb = groupCb
+
     filterButton:SetScript("OnClick", function() menu:SetShown(not menu:IsShown()) end)
     page:HookScript("OnHide", function() menu:Hide() end)
     UpdateFilterButton()
@@ -1452,7 +1643,7 @@ local function CreateBrowser()
         b.text:SetText(text)
         b.arrow = b:CreateTexture(nil, "OVERLAY")
         b.arrow:SetSize(9, 8)
-        b.arrow:SetTexture("Interface\Buttons\UI-SortArrow")
+        b.arrow:SetTexture("Interface\\Buttons\\UI-SortArrow")
         if alignRight then
             b:SetPoint("BOTTOMRIGHT", scroll, "TOPLEFT", x, 3)
             b.text:SetPoint("RIGHT")
@@ -1463,7 +1654,7 @@ local function CreateBrowser()
             b.arrow:SetPoint("LEFT", b.text, "RIGHT", 2, 0)
         end
         b:SetWidth(b.text:GetStringWidth() + 12)
-        b:SetHighlightTexture("Interface\QuestFrame\UI-QuestTitleHighlight", "ADD")
+        b:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
         b:SetScript("OnClick", function()
             if (ns.GetSetting("sortBy") or "level") == key then
                 ns.SetSetting("sortAsc", not (ns.GetSetting("sortAsc") ~= false))
