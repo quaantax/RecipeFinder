@@ -46,14 +46,13 @@ Say what happened and, if a Lua error shows up, paste it (turn errors on with `/
 ### License
 GPL v3. Source code: https://github.com/quaantax/RecipeFinder
 
-## Changelog for 0.1.2
-- The recipe list is grouped by equipment slot (head, chest, two-hand...) or, for items you can't equip, by item type (potion, food...). Enchantments are grouped by the slot in their name. Click a header to collapse it; turn it off with the new "Group by slot" checkbox.
-- Fixed the sort arrow and highlight of the list column headers.
+## Changelog for 0.1.3
+- Fixed a Lua error (`UnitGUID`, "secret values") when hovering some mobs in the world.
 
 ## Upload checklist
-- File: `dist/RecipeFinder-0.1.2.zip` (made with `node tools/package.js`).
-- Display name: `RecipeFinder 0.1.2`. Release type: Release.
+- File: `dist/RecipeFinder-0.1.3.zip` (made with `node tools/package.js`).
+- Display name: `RecipeFinder 0.1.3`. Release type: Release.
 - Game version: pick the one that matches WoW Forever (Interface 16001) if CurseForge lists it.
-- Changelog: the "Changelog for 0.1.2" block above.
+- Changelog: the "Changelog for 0.1.3" block above.
 - License: GNU General Public License v3 (GPLv3).
 - Source: https://github.com/quaantax/RecipeFinder ; Issues: https://github.com/quaantax/RecipeFinder/issues

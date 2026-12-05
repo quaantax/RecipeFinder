@@ -20,9 +20,9 @@ end
 ---------------------------------------------------------------------------
 -- Tooltip de un mob: "Suelta receta: [Fórmula: ...] 0.75%"
 ---------------------------------------------------------------------------
-local function AddMobLines(tooltip, unit)
+local function AddMobLines(tooltip, guid)
     if not ns.GetSetting("tooltipMobs") then return end
-    local npcID = ns.GetNpcIDFromGUID(UnitGUID(unit))
+    local npcID = ns.GetNpcIDFromGUID(guid)
     local list = npcID and ns.npcIndex[npcID]
     if not list then return end
 
@@ -162,12 +162,27 @@ end
 ---------------------------------------------------------------------------
 -- Enganchar los tooltips del juego.
 ---------------------------------------------------------------------------
-local function OnUnit(tooltip)
-    if not tooltip.GetUnit then return end
-    local ok, _, unit = pcall(tooltip.GetUnit, tooltip)
-    if not ok then return end
-    unit = unit or (UnitExists("mouseover") and "mouseover")
-    if unit then AddMobLines(tooltip, unit) end
+-- GUID del mob del tooltip. Forever a veces da la unidad del tooltip como
+-- valor "secreto" (p. ej. al pasar el ratón por un mob en el mundo), y
+-- UnitGUID da error si se le pasa uno. Por eso, por orden:
+--   1. el GUID que trae el propio tooltip (data.guid, sistema moderno);
+--   2. la unidad del tooltip, sólo si no es secreta;
+--   3. "mouseover".
+-- Todo con ns.Plain (descarta los valores secretos) y pcall por si acaso.
+local function SafeUnitGUID(unit)
+    if not ns.Plain(unit) then return nil end
+    local ok, guid = pcall(UnitGUID, unit)
+    return ok and ns.Plain(guid) or nil
+end
+
+local function OnUnit(tooltip, data)
+    local guid = data and ns.Plain(data.guid)
+    if not guid and tooltip.GetUnit then
+        local ok, _, unit = pcall(tooltip.GetUnit, tooltip)
+        if ok then guid = SafeUnitGUID(unit) end
+    end
+    if not guid and UnitExists("mouseover") then guid = SafeUnitGUID("mouseover") end
+    if guid then AddMobLines(tooltip, guid) end
 end
 
 -- data: en el sistema moderno, el juego nos pasa los datos del tooltip, con
@@ -188,8 +203,8 @@ end
 
 if TooltipDataProcessor and Enum.TooltipDataType then
     -- Sistema moderno de tooltips (clientes recientes).
-    TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Unit, function(tooltip)
-        if tooltip == GameTooltip then OnUnit(tooltip) end
+    TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Unit, function(tooltip, data)
+        if tooltip == GameTooltip then OnUnit(tooltip, data) end
     end)
     TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, OnItem)
 else

@@ -182,6 +182,9 @@ tools/build-data.js     Data/Locale_*.lua generator (translated names)
 - Chests that don't spawn anywhere in the world (they only exist as a template in the data) aren't counted as a source.
 
 ## Changelog
+### 0.1.3 (2026-12-05)
+- **Fixed a Lua error when hovering some mobs** (`Tooltip.lua:25: bad argument #1 to 'UnitGUID'`): Forever sometimes gives the tooltip's unit as a "secret" value that `UnitGUID` rejects. The mob tooltip now uses the GUID that comes with the tooltip data, and skips secret values instead of erroring.
+
 ### 0.1.2 (2026-12-05)
 - **Group the list by equipment slot**: new "Group by slot" checkbox above the list (on by default). Recipes are grouped under collapsible headers by the slot of the item they make, by item type when it can't be equipped, or by the slot in the name for enchantments.
 - Fixed the sort arrow and highlight of the list column headers (wrong texture paths).

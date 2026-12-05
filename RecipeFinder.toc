@@ -4,7 +4,7 @@
 ## Notes-esES: Lista las recetas que te faltan de tus profesiones y quién las suelta.
 ## Notes-esMX: Lista las recetas que te faltan de tus profesiones y quién las suelta.
 ## Author: Jordi
-## Version: 0.1.2
+## Version: 0.1.3
 ## SavedVariables: RecipeFinderDB
 ## IconTexture: Interface\Icons\INV_Scroll_03
 
