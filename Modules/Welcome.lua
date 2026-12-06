@@ -13,7 +13,7 @@ local L = ns.L
 
 -- Cambiar NEWS_ID (y los textos NEWS_TEXT) cuando una versión traiga algo
 -- que merezca avisar. Si no cambia, no sale nada al actualizar.
-local NEWS_ID = "0.2.1"
+local NEWS_ID = "0.3.1"
 
 local WIDTH = 440
 

@@ -14,6 +14,7 @@ Shows the profession recipes you are missing in WoW Forever and where to get the
 
 ### Features
 - **Recipe window** (`/rfinder` or the minimap icon) that looks like Forever's own profession window: one tab per profession, search box, category filters and the recipes you don't know yet.
+- **Grouped list**: recipes grouped by equipment slot (head, chest, two-hand...) or item type, with collapsible headers.
 - **Difficulty colors** on the required skill (red, orange, yellow, green, grey), like the profession window.
 - **Where to get it**, for the selected recipe:
   - mobs that drop it, with level, rank, **drop chance** and location;
@@ -21,11 +22,33 @@ Shows the profession recipes you are missing in WoW Forever and where to get the
   - **vendors with the price** (money, or the currency or items they ask for) and the **reputation** required;
   - quests and who gives them; trainers and their cost.
 - **Click a location** to open the map and set a waypoint (TomTom supported).
-- **Pinned recipes**: pin recipes from any profession, even one this character doesn't have, and see them all with the Pinned button. They show in mob tooltips and nameplates too, and pins are shared by all your characters.
-- **Alerts**: mob tooltips list the recipes they drop that you are missing; the profession icon on enemy nameplates; a **!** on missing recipes at vendors and the auction house; and when you enter a dungeon, chat lists the recipes you want that drop there.
+
+### Pinned recipes
+- Pin any recipe with the **★** next to its name, or **right-click** it in the list, from **any profession**, even one this character doesn't have.
+- The **Pinned** button shows all your pinned recipes, grouped by profession.
+- Mobs that drop a pinned recipe list it in their **tooltip** and show its **profession icon** next to their health bar, until you learn it.
+- Pins are **shared by all your characters**: pin on your main, farm on your alt.
+- Pinning a recipe that binds when picked up, of a profession this character doesn't have, asks first (it couldn't be learned or traded).
+
+### Trainers guide
+- The **Trainers** button opens a guide to profession ranks for every profession, gathering ones included.
+- A **line with the four ranks** (Apprentice 1-75, Journeyman 75-150, Expert 150-225, Artisan 225-300) and your skill on it; click a rank to see what it needs (character level and skill) and what you are missing.
+- **Its trainers of your faction**, with the nearest one marked; click one for the map and a waypoint.
+- **Cooking, Fishing and First Aid**: the book or quest of each rank and who sells or gives it, with a guide to **Nat Pagle's four fish** and where to catch them.
+- **Annora** (Artisan Enchanting) with a picture of where she is inside Uldaman.
+- When a profession can learn its next rank, a **message on screen and in chat** says so, and the button glows.
+
+### Alerts while you play
+- **Mob tooltips** list the recipes they drop that you are missing or have pinned, with the chance.
+- **Enemy nameplates** show the profession icon of those recipes.
+- **Dungeons**: inside instances the game hides which mob is which, so when you enter a dungeon or raid, chat lists the recipes you want that drop there and who drops them.
+- **Vendors and auction house**: a **!** on recipes you or your other characters are missing; vendors also list them in chat (handy with limited stock).
 - **All your characters**: recipe tooltips say who is missing a recipe and who already knows it; you can browse another character's list.
-- **Grouped list**: recipes grouped by equipment slot (head, chest, two-hand...) or item type, with collapsible headers.
-- Search ignores case and accents. English and Spanish interface.
+
+### Also
+- Browse professions you don't have (with a **Hide BoP** option).
+- Search ignores case and accents.
+- English and Spanish interface.
 
 ### About the data
 The recipe data comes from **ForeverDB.net**, mob and chest positions from **QuestieDB**, and, where there is no Forever data yet, **Classic** (CMaNGOS). Some of it may be wrong or out of date in Forever. Drop chances that come from Classic are marked with **~**.
@@ -48,19 +71,17 @@ Say what happened and, if a Lua error shows up, paste it (turn errors on with `/
 ### License
 GPL v3. Source code: https://github.com/quaantax/RecipeFinder
 
-## Changelog for 0.2.1
-- **Pinned recipes**: pin recipes from any profession with the star next to the recipe name or by right-clicking it in the list. The new **Pinned** button shows them all, grouped by profession. Pinned recipes show in mob tooltips and nameplates even if the character doesn't have the profession (world drops excepted). Pins are shared by all your characters.
-- Pinning a bind-on-pickup recipe of a profession the character doesn't have asks for confirmation.
-- **Hide BoP** checkbox in the other-professions view.
-- **Nameplates show the profession icon** of the recipes the enemy drops instead of a scroll.
-- **Dungeon alert**: inside dungeons the game hides which mob is which, so when you enter one, chat lists the recipes you want that drop there and who drops them (can be turned off in the options).
-- **Auction house**: the **!** on missing recipes now works in Forever's auction house (also with TSM).
-- **"What's new" window** after updating; `/rfinder news` shows it again.
+## Changelog for 0.3.1
+- **Trainers guide**: new **Trainers** button at the top right of the window. A ranks line (Apprentice 1-75, Journeyman 75-150, Expert 150-225, Artisan 225-300) with your skill; click a rank to see what it needs, what you are missing, the nearest trainer and all its trainers of your faction on the map. Gathering professions included. `/rfinder trainers` opens it.
+- Cooking, Fishing and First Aid: the book or quest of each rank, with a guide to Nat Pagle's quest and where to catch its four fish.
+- Annora (Artisan Enchanting) is inside Uldaman: the guide shows a picture of where she is.
+- **New rank alert**: when a profession can learn its next rank, a message on screen and in chat says which trainers teach it (can be turned off in the options). The Trainers button, the profession icon and the rank glow.
+- Trainer ranks come from a hand-made list checked against WoW Forever and Classic trainer guides.
 
 ## Upload checklist
-- File: `dist/RecipeFinder-0.2.1.zip` (made with `node tools/package.js`).
-- Display name: `RecipeFinder 0.2.1`. Release type: Release.
+- File: `dist/RecipeFinder-0.3.1.zip` (made with `node tools/package.js`).
+- Display name: `RecipeFinder 0.3.1`. Release type: Release.
 - Game version: pick the one that matches WoW Forever (Interface 16001) if CurseForge lists it.
-- Changelog: the "Changelog for 0.2.1" block above.
+- Changelog: comes from `CHANGELOG.md` when the webhook packages the tag; for a manual upload, paste the "Changelog for 0.3.1" block above.
 - License: GNU General Public License v3 (GPLv3).
 - Source: https://github.com/quaantax/RecipeFinder ; Issues: https://github.com/quaantax/RecipeFinder/issues

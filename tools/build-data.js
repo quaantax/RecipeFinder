@@ -497,6 +497,35 @@ function localeTable(title, used, byLocale, dataLocales) {
     lines.push("}");
     return { lines, count: out.length };
 }
+// Instructores de la guía de rangos (D.trainers y D.rankSpecial en Data/ForeverDB.lua, que
+// genera build-foreverdb.js): también sus nombres traducidos, aunque no
+// enseñen recetas (recolección). Si aún no existe, sólo los de las recetas.
+const localeNpcs = new Map(npcs);
+{
+    const fdbFile = path.join(__dirname, "..", "Data", "ForeverDB.lua");
+    const text = fs.existsSync(fdbFile) ? fs.readFileSync(fdbFile, "utf8") : "";
+    const start = text.indexOf("D.trainers = {");
+    if (start >= 0) {
+        const block = text.slice(start, text.indexOf("\n}", start));
+        for (const m of block.matchAll(/\{ ([\d, ]+) \}/g)) {
+            const v = m[1].split(", ").map(Number);
+            for (let i = 0; i < v.length; i += 2) {
+                const c = creatureTemplates.get(v[i]);
+                if (c && !localeNpcs.has(v[i])) localeNpcs.set(v[i], { name: c.Name });
+            }
+        }
+    }
+    // Y quien vende los libros o da las misiones de rango (D.rankSpecial).
+    const sp = text.indexOf("D.rankSpecial = {");
+    if (sp >= 0) {
+        for (const m of text.slice(sp, text.indexOf("\n}", sp)).matchAll(/npcs = \{ ([\d, ]+) \}/g)) {
+            for (const id of m[1].split(", ").map(Number)) {
+                const c = creatureTemplates.get(id);
+                if (c && !localeNpcs.has(id)) localeNpcs.set(id, { name: c.Name });
+            }
+        }
+    }
+}
 for (const [fileLocale, cfg] of Object.entries(LOCALES)) {
     const out = path.join(__dirname, "..", "Data", `Locale_${fileLocale}.lua`);
     const loc = [];
@@ -506,7 +535,7 @@ for (const [fileLocale, cfg] of Object.entries(LOCALES)) {
     loc.push("local ADDON_NAME, ns = ...");
     loc.push("local locale = GetLocale()");
     loc.push(`if ${cfg.clients.map((c) => `locale ~= "${c}"`).join(" and ")} then return end`);
-    const tNpc = localeTable("npcNames", npcs, localeNames.npc, cfg.data);
+    const tNpc = localeTable("npcNames", localeNpcs, localeNames.npc, cfg.data);
     const tObj = localeTable("objectNames", usedObjects, localeNames.obj, cfg.data);
     const tQuest = localeTable("questNames", usedQuests, localeNames.quest, cfg.data);
     loc.push(...tNpc.lines, ...tObj.lines, ...tQuest.lines, "");
@@ -522,5 +551,5 @@ for (const [fileLocale, cfg] of Object.entries(LOCALES)) {
     loc.push("apply(questNames, ns.Data.quests)");
     loc.push("");
     fs.writeFileSync(out, loc.join("\n"), "utf8");
-    console.log(`${fileLocale}: ${tNpc.count}/${npcs.size} NPC, ${tObj.count}/${usedObjects.size} cofres, ${tQuest.count}/${usedQuests.size} misiones (${(fs.statSync(out).size / 1024).toFixed(0)} KB)`);
+    console.log(`${fileLocale}: ${tNpc.count}/${localeNpcs.size} NPC, ${tObj.count}/${usedObjects.size} cofres, ${tQuest.count}/${usedQuests.size} misiones (${(fs.statSync(out).size / 1024).toFixed(0)} KB)`);
 }

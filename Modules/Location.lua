@@ -73,6 +73,8 @@ end
 local SOURCES = {
     npc = function(id) return ns.Data.npcs[id] end,
     obj = function(id) return ns.Data.objects and ns.Data.objects[id] end,
+    -- Sitios de pesca de una misión (ns.GetRankSpots): { name, spawns = {}, zspawns }.
+    spot = function(id) return ns.fishSpots and ns.fishSpots[id] end,
 }
 
 -- Posición del jugador en coordenadas del mundo (las mismas que los datos):
@@ -192,6 +194,29 @@ function ns.GetPlacePosition(kind, id)
     if not record then return nil end
     if record.spawns[1] then return SpawnPosition(NearestSpawn(record.spawns)) end
     return ZoneSpawnPosition(record)
+end
+
+-- Distancia (en metros del juego) del jugador al punto más cercano de un
+-- NPC con posición de zona, o nil si no está en tu continente (o no se
+-- puede calcular). Para marcar el instructor más cercano.
+function ns.GetNpcDistance(npcID)
+    local record = SOURCES.npc(npcID)
+    local list = record and record.zspawns
+    if not (list and list[1]) or record.dungeon then return nil end
+    local pInstance, px, py = PlayerWorldPos()
+    if not (pInstance and C_Map.GetWorldPosFromMapPos and CreateVector2D) then return nil end
+    local best
+    for i = 1, #list, 3 do
+        local ok, instanceID, world = pcall(C_Map.GetWorldPosFromMapPos, list[i],
+            CreateVector2D(list[i + 1] / 100, list[i + 2] / 100))
+        if ok and world and instanceID == pInstance then
+            local wx, wy = world:GetXY()
+            if SWAP_AXES then wx, wy = wy, wx end
+            local dist = (wx - px) ^ 2 + (wy - py) ^ 2
+            if not best or dist < best then best = dist end
+        end
+    end
+    return best and math.sqrt(best)
 end
 
 -- Texto "Zona (x, y)" o nil.

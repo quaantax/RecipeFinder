@@ -10,6 +10,7 @@ local GROUPS = {
     { key = "general", title = L.OPT_GROUP_GENERAL, options = {
         { key = "minimap", label = L.OPT_MINIMAP, desc = L.OPT_MINIMAP_DESC },
         { key = "otherFaction", label = L.OPT_OTHER_FACTION, desc = L.OPT_OTHER_FACTION_DESC },
+        { key = "rankAlert", label = L.OPT_RANK_ALERT, desc = L.OPT_RANK_ALERT_DESC },
     } },
     { key = "tooltips", title = L.OPT_GROUP_TOOLTIPS, options = {
         { key = "tooltipMobs", label = L.OPT_TOOLTIP_MOBS, desc = L.OPT_TOOLTIP_MOBS_DESC },

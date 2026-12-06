@@ -43,7 +43,14 @@ local state = {
     rows = {},          -- lo que enseña la lista: itemIDs y, si se agrupa, cabeceras
     collapsedGroups = {}, -- grupos plegados ("profesión:grupo" = true)
     pinnedView = false, -- viendo las recetas fijadas (de todas las profesiones)
+    trainersProf = nil, -- profesión de la pantalla de instructores
+    trainersRank = nil, -- rango elegido en esa pantalla (nil = tu siguiente)
+    trainersRankProf = nil, -- profesión de ese rango (al cambiar, se vuelve al siguiente)
 }
+
+-- Redibuja la pantalla de instructores (si está abierta). Se define al
+-- crearla (BuildTrainersPage); declarada aquí para que la vea todo el archivo.
+local UpdateTrainersPage
 
 -- Personaje cuya lista se está viendo (state.char, clave "Nombre-Reino"):
 -- por defecto el conectado. Sus profesiones y recetas conocidas salen de lo
@@ -630,14 +637,16 @@ local function CreateRecipeHeader(parent)
     return b
 end
 
-local function CreateSectionHeader(parent)
+-- onToggle: qué redibujar al plegar o desplegar (por defecto, el detalle).
+local function CreateSectionHeader(parent, onToggle)
     local b
     if RECIPE_HEADER then
         b = CreateRecipeHeader(parent)
+        b.onToggle = onToggle
         b:SetScript("OnClick", function(self)
             local collapsed = CollapsedSections()
             collapsed[self.key] = not collapsed[self.key] or nil
-            UpdateDetail(true)
+            if self.onToggle then self.onToggle() else UpdateDetail(true) end
         end)
         return b
     end
@@ -667,8 +676,9 @@ local function CreateSectionHeader(parent)
     b:SetScript("OnClick", function(self)
         local collapsed = CollapsedSections()
         collapsed[self.key] = not collapsed[self.key] or nil
-        UpdateDetail(true)
+        if self.onToggle then self.onToggle() else UpdateDetail(true) end
     end)
+    b.onToggle = onToggle
     return b
 end
 
@@ -900,16 +910,71 @@ local function UpdateList()
     frame.pinnedEmpty:SetShown(state.pinnedView and #state.list == 0)
 end
 
+-- Borde dorado que late alrededor de un botón (rango nuevo disponible).
+local function SetGlow(button, on)
+    local g = button.rfGlow
+    if not g then
+        if not on then return end
+        g = CreateFrame("Frame", nil, button)
+        g:SetPoint("TOPLEFT", -3, 3)
+        g:SetPoint("BOTTOMRIGHT", 3, -3)
+        g:SetFrameLevel(button:GetFrameLevel() + 5)
+        local function Edge(a1, a2, w, h)
+            local t = g:CreateTexture(nil, "OVERLAY")
+            t:SetColorTexture(1, 0.85, 0.2, 1)
+            t:SetBlendMode("ADD")
+            t:SetPoint(a1)
+            t:SetPoint(a2)
+            if w then t:SetWidth(w) else t:SetHeight(h) end
+        end
+        Edge("TOPLEFT", "TOPRIGHT", nil, 2)
+        Edge("BOTTOMLEFT", "BOTTOMRIGHT", nil, 2)
+        Edge("TOPLEFT", "BOTTOMLEFT", 2)
+        Edge("TOPRIGHT", "BOTTOMRIGHT", 2)
+        -- Halo suave por dentro.
+        g.halo = g:CreateTexture(nil, "ARTWORK")
+        g.halo:SetPoint("TOPLEFT", 2, -2)
+        g.halo:SetPoint("BOTTOMRIGHT", -2, 2)
+        g.halo:SetColorTexture(1, 0.8, 0.2, 0.18)
+        g.halo:SetBlendMode("ADD")
+        g.anim = g:CreateAnimationGroup()
+        g.anim:SetLooping("BOUNCE")
+        local a = g.anim:CreateAnimation("Alpha")
+        a:SetFromAlpha(1)
+        a:SetToAlpha(0.3)
+        a:SetDuration(0.8)
+        button.rfGlow = g
+    end
+    g:SetShown(on)
+    if on then
+        if not g.anim:IsPlaying() then g.anim:Play() end
+    else
+        g.anim:Stop()
+    end
+end
+
+-- El botón "Instructores" brilla si alguna profesión ya puede subir de rango.
+local function UpdateTrainersGlow()
+    if frame and frame.trainersButton then
+        SetGlow(frame.trainersButton, ns.AnyLearnableRank())
+    end
+end
+ns.UpdateTrainersGlow = UpdateTrainersGlow
+
 local function Refresh()
     if not frame then return end
     RebuildList()
     UpdateList()
     UpdateDetail(true)
+    UpdateTrainersGlow()
 end
 
 -- Para otros módulos (p. ej. Learn.lua al apuntar una fuente nueva).
 function ns.RefreshBrowser()
-    if frame and frame:IsShown() then Refresh() end
+    if frame and frame:IsShown() then
+        Refresh()
+        if UpdateTrainersPage then UpdateTrainersPage(true) end
+    end
 end
 
 -- Al fijar o quitar una receta: el número del botón "Fijadas", la estrella
@@ -968,6 +1033,8 @@ local function UpdateProfessionButtons()
             b = CreateSideTab(frame)
             b:SetPoint("TOPLEFT", frame, "TOPRIGHT", 0, -40 - (i - 1) * 64)
             b:SetScript("OnClick", function(self)
+                -- En la pantalla de instructores, cambia la profesión de la guía.
+                local onTrainers = frame.trainersPage and frame.trainersPage:IsShown()
                 state.prof = self.key
                 state.other = false
                 state.pinnedView = false
@@ -975,6 +1042,7 @@ local function UpdateProfessionButtons()
                 frame.SelectTab("recipes") -- por si estabas en opciones
                 UpdateProfessionButtons()
                 Refresh()
+                if onTrainers then frame.OpenTrainers(self.key) end
             end)
             b:SetScript("OnEnter", function(self)
                 tip:SetOwner(self, "ANCHOR_RIGHT")
@@ -1255,6 +1323,707 @@ local function CreateRow(parent, index)
     return row
 end
 
+---------------------------------------------------------------------------
+-- Pantalla de instructores (botón "Instructores" o /rfinder trainers)
+---------------------------------------------------------------------------
+-- Como la de opciones, sustituye a la lista y el detalle: un solo panel con
+-- una guía escrita de los rangos de la profesión (Aprendiz 75, Oficial 150,
+-- Experto 225, Artesano 300), tu siguiente paso y, por rango, sus
+-- instructores de tu facción en dos columnas (clic = mapa y marcador).
+-- Arriba, un selector con todas las profesiones (también las de recolección).
+-- (UpdateTrainersPage está declarada arriba, junto a state.)
+
+local NOT_READY_ICON = "|TInterface\\RaidFrame\\ReadyCheck-NotReady:14:14|t"
+local MAP_ICON = "|TInterface\\Icons\\INV_Misc_Map_01:14:14|t"
+local SECONDARY_PROFS = { cooking = true, firstaid = true, fishing = true }
+
+-- Imágenes de la guía (Textures/, hechas con tools/annora-map.ps1): dónde
+-- está un instructor dentro de su mazmorra. w, h: tamaño del dibujo dentro
+-- de la textura (tw x th).
+local TRAINER_IMAGES = {
+    [11073] = { file = "Interface\\AddOns\\" .. ADDON_NAME .. "\\Textures\\AnnoraUldaman",
+        w = 512, h = 210, tw = 512, th = 256 }, -- Annora, Uldaman
+}
+
+-- Profesiones del selector: primero las del personaje (de recetas y de
+-- recolección) y luego el resto, cada grupo por nombre.
+local function TrainerProfessionOrder()
+    local mine, rest = {}, {}
+    for _, list in ipairs({ ns.PROFESSIONS, ns.GATHERING }) do
+        for key in pairs(list) do
+            if ns.professionSkills[key] or ns.playerProfessions[key] then
+                mine[#mine + 1] = key
+            else
+                rest[#rest + 1] = key
+            end
+        end
+    end
+    local byName = function(a, b) return ns.GetProfessionName(a) < ns.GetProfessionName(b) end
+    table.sort(mine, byName)
+    table.sort(rest, byName)
+    return mine, rest
+end
+
+-- El instructor más cercano de la lista (en tu continente), o nil.
+local function NearestTrainer(list)
+    local best, bestDist
+    for _, t in ipairs(list) do
+        local dist = ns.GetNpcDistance and ns.GetNpcDistance(t.npc)
+        if dist and (not bestDist or dist < bestDist) then best, bestDist = t.npc, dist end
+    end
+    return best
+end
+
+-- Bloques de la guía, en orden:
+--   { track = { ... } }       línea de los cuatro rangos (pestañas)
+--   { box = texto }           recuadro destacado (el rango elegido)
+--   { text = texto }          párrafo
+--   { header = clave, icon, title, extra, collapsed }
+--   { grid = { entradas } }   instructores en dos columnas (ver Entry)
+--   { map = uiMapID, x, y, npc, text }  mapa de la zona (texturas del
+--                             juego) con un marcador y texto a la derecha
+--
+-- Arriba, la línea de rangos con tu habilidad; al hacer clic en un rango se
+-- ve sólo ese (state.trainersRank; al abrir, tu siguiente rango).
+local function BuildTrainerGuide(prof)
+    local blocks = {}
+    local hidden = false -- ¿está plegada la sección actual?
+    local function text(s) if not hidden then blocks[#blocks + 1] = { text = s } end end
+    local function header(key, icon, title, extra)
+        hidden = CollapsedSections()[key] and true or false
+        blocks[#blocks + 1] = { header = key, icon = icon, title = title, extra = extra, collapsed = hidden }
+    end
+    -- Instructores en dos columnas, por zona; el más cercano, marcado.
+    local function grid(list)
+        if hidden or #list == 0 then return end
+        local near = NearestTrainer(list)
+        local entries = {}
+        for _, t in ipairs(list) do
+            local e = Entry(ns.Data.npcs[t.npc].name, "", nil, "npc", t.npc)
+            if t.npc == near then e.right = ColorText("40ff40", L.GUIDE_NEAREST_TAG) end
+            -- Aviso de ese instructor (p. ej. Annora, dentro de Uldaman): una
+            -- etiqueta tras el nombre y el texto entero al pasar el ratón.
+            local note = ns.Data.trainerNotes and ns.Data.trainerNotes[t.npc]
+            if note then
+                e.sub = ColorText("ffd100", L["NOTE_" .. note .. "_SHORT"])
+                e.chanceTip = L["NOTE_" .. note]
+            end
+            entries[#entries + 1] = e
+        end
+        table.sort(entries, function(a, b) return (a.loc or "~") < (b.loc or "~") end)
+        blocks[#blocks + 1] = { grid = entries }
+        -- Instructores dentro de una mazmorra (Annora): el mapa de la zona
+        -- con la entrada marcada o, si hay, una imagen de dónde está dentro.
+        for _, t in ipairs(list) do
+            local npc = ns.Data.npcs[t.npc]
+            local pos = npc.dungeon and ns.GetNpcPosition(t.npc)
+            if pos and pos.mapID then
+                local note = ns.Data.trainerNotes and ns.Data.trainerNotes[t.npc]
+                local image = TRAINER_IMAGES[t.npc]
+                blocks[#blocks + 1] = { map = pos.mapID, x = pos.x, y = pos.y, npc = t.npc, image = image,
+                    text = ColorText("ffd100", npc.name) .. "\n"
+                        .. (note and (L["NOTE_" .. note] .. "\n\n") or "")
+                        .. (image and (L.GUIDE_MAP_INSIDE .. "\n\n") or "")
+                        .. L.GUIDE_MAP_PIN:format(pos.name, pos.x * 100, pos.y * 100) }
+            end
+        end
+    end
+
+    local name = ns.GetProfessionName(prof)
+    local skill = ns.professionSkills[prof]
+    local level = UnitLevel("player") or 1
+    local trainers = ns.GetProfessionTrainers(prof)
+    local learnedIndex = skill and ns.GetRankIndex(skill.max) or 0
+    local RANKS = ns.PROFESSION_RANKS
+    local nextIndex = math.min(learnedIndex + 1, #RANKS)
+    local learnable = ns.GetLearnableRank(prof)
+
+    -- Rango elegido: el que se tocó o, al abrir (o al cambiar de
+    -- profesión), tu siguiente rango.
+    if state.trainersRankProf ~= prof then
+        state.trainersRank, state.trainersRankProf = nil, prof
+    end
+    local selected = state.trainersRank or nextIndex
+    state.trainersRank = selected
+
+    -- ¿Tienes lo que pide un rango? (nivel y habilidad)
+    local function Meets(r)
+        return level >= r.level, (skill and skill.rank or 0) >= r.skill
+    end
+
+    -- Línea de rangos: nombre, tramo y estado de cada uno.
+    local segs = {}
+    for i, r in ipairs(RANKS) do
+        local from = i == 1 and 1 or RANKS[i - 1].cap
+        local status
+        if i <= learnedIndex then
+            status = ColorText("40ff40", L.TRAINER_RANK_LEARNED)
+        elseif i == 1 or learnable == i then
+            status = ColorText("40ff40", L.GUIDE_TAB_AVAILABLE)
+        else
+            local okLevel, okSkill = Meets(r)
+            status = ColorText(i == nextIndex and "ff8040" or "888888",
+                L.TRAINER_RANK_REQ:format(r.level, r.skill))
+            if okLevel and okSkill then status = ColorText("888888", L.GUIDE_TAB_AFTER) end
+        end
+        segs[i] = { name = L["RANK_" .. r.key], range = ("%d-%d"):format(from, r.cap), status = status,
+            learned = i <= learnedIndex, available = learnable == i }
+    end
+    blocks[#blocks + 1] = { track = { segs = segs, selected = selected,
+        rank = skill and skill.rank, max = skill and skill.max, top = RANKS[#RANKS].cap } }
+
+    -- El rango elegido: requisitos, si puedes aprenderlo y dónde.
+    local r = RANKS[selected]
+    local from = selected == 1 and 1 or RANKS[selected - 1].cap
+    local title = ("%s (%d-%d)"):format(L["RANK_" .. r.key], from, r.cap)
+    if selected == learnedIndex + 1 then title = title .. "  ·  " .. L.GUIDE_NEXT_STEP end
+    local lines = { ColorText("ffd100", title) }
+    local how, special = ns.GetRankSpecial(prof, selected)
+
+    -- Instructores que lo enseñan: los de ese rango (Aprendiz: todos).
+    local list, higher = {}, 0
+    for _, t in ipairs(trainers) do
+        -- (En Aprendiz no van los de dentro de una mazmorra, como Annora:
+        -- nadie va a Uldaman a aprender Aprendiz.)
+        if t.rank == selected or (selected == 1 and t.rank >= 1 and not ns.Data.npcs[t.npc].dungeon) then
+            list[#list + 1] = t
+        elseif t.rank > selected then
+            higher = higher + 1
+        end
+    end
+    if how then list = special end
+
+    if selected <= learnedIndex then
+        lines[#lines + 1] = READY_CHECK_ICON .. " " .. L.GUIDE_RANK_HAVE
+    elseif not skill then
+        lines[#lines + 1] = L.GUIDE_NOT_LEARNED:format(name)
+    else
+        if selected == learnedIndex + 1 then
+            lines[#lines + 1] = L.GUIDE_SKILL_NOW:format(skill.rank, skill.max)
+        end
+        local okLevel, okSkill = Meets(r)
+        lines[#lines + 1] = (okLevel and READY_CHECK_ICON or NOT_READY_ICON) .. " " .. L.GUIDE_REQ_LEVEL:format(r.level, level)
+        lines[#lines + 1] = (okSkill and READY_CHECK_ICON or NOT_READY_ICON) .. " "
+            .. (okSkill and L.GUIDE_REQ_SKILL:format(r.skill, skill.rank)
+                or L.GUIDE_REQ_SKILL_LEFT:format(r.skill, skill.rank, r.skill - skill.rank))
+        if learnable == selected then
+            lines[#lines + 1] = ColorText("40ff40", L.GUIDE_READY)
+        elseif selected > learnedIndex + 1 then
+            lines[#lines + 1] = ColorText("999999", L.GUIDE_TAB_AFTER_LONG)
+        elseif skill.rank >= skill.max then
+            -- En el tope sin poder subir de rango: la habilidad no sube más.
+            lines[#lines + 1] = ColorText("ff8040", L.GUIDE_STUCK)
+        end
+    end
+    -- Dónde: libro o misión, o el instructor más cercano (también de los
+    -- rangos superiores, que también lo enseñan).
+    if how then lines[#lines + 1] = how end
+    local able = how and special or {}
+    if not how then
+        for _, t in ipairs(trainers) do
+            if t.rank >= selected then able[#able + 1] = t end
+        end
+    end
+    local near = NearestTrainer(able) or (able[1] and able[1].npc)
+    if near and selected > learnedIndex then
+        lines[#lines + 1] = (how and L.GUIDE_NEAREST_NPC or L.GUIDE_NEAREST):format(ns.Data.npcs[near].name, ns.GetPlaceLocation("npc", near) or "?")
+    end
+    blocks[#blocks + 1] = { box = table.concat(lines, "\n") }
+
+    -- Avisos y lista de instructores.
+    local para
+    if selected == 1 then
+        para = L.GUIDE_APPRENTICE
+    elseif how then
+        para = nil
+    elseif #list > 0 then
+        para = ""
+        if selected == #RANKS and #list <= 4 then para = L.GUIDE_FEW_TRAINERS .. " " end
+        if higher > 0 then para = para .. L.GUIDE_RANK_HIGHER .. " " end
+        para = para .. L.GUIDE_RANK_COUNT:format(#list)
+    else
+        para = L.TRAINERS_NEXT_RANK
+    end
+    if para then text(para) end
+    grid(list)
+
+    -- Misión con peces (Artesano de Pesca): una guía corta y dónde se
+    -- pesca cada uno (clic = mapa y marcador).
+    local spots = ns.GetRankSpots(prof, selected)
+    if spots then
+        header("trainerSpots", "Interface\\Icons\\Trade_Fishing", L.GUIDE_SPOTS_TITLE)
+        text(L.GUIDE_SPOTS)
+        if not hidden then
+            local entries = {}
+            for _, id in ipairs(spots) do
+                local e = Entry(ns.fishSpots[id].name, "", nil, "spot", id)
+                e.chanceTip = L["GUIDE_SPOT_" .. id]
+                entries[#entries + 1] = e
+            end
+            blocks[#blocks + 1] = { grid = entries }
+        end
+        hidden = false
+    end
+
+    -- Instructores nuevos de Forever que no enseñan recetas: no sabemos qué
+    -- rango enseñan, pero puede que te pillen más cerca.
+    local icon = CATEGORIES.trainer.icon
+    local unknown = {}
+    for _, t in ipairs(trainers) do
+        if t.rank == 0 then unknown[#unknown + 1] = t end
+    end
+    if #unknown > 0 then
+        header("trainerRank0", icon, L.TRAINERS_UNKNOWN)
+        text(L.GUIDE_UNKNOWN)
+        grid(unknown)
+    end
+    hidden = false
+    if #trainers == 0 then text(ColorText("999999", L.TRAINERS_NONE)) end
+
+    -- Notas: de dónde sale el rango de cada instructor y, en las
+    -- secundarias, que Experto y Artesano son un libro y una misión.
+    if SECONDARY_PROFS[prof] then text(ColorText("999999", L.GUIDE_SECONDARY)) end
+    text(ColorText("999999", L.TRAINERS_NOTE))
+    return blocks
+end
+
+-- Crea la pantalla (una vez, desde CreateBrowser). CreatePanel: la misma
+-- función que hace los paneles de la lista y el detalle.
+local function BuildTrainersPage(f, CreatePanel)
+    local tp = CreateFrame("Frame", nil, f)
+    tp:SetAllPoints()
+    tp:Hide()
+    f.trainersPage = tp
+
+    -- Título y tu nivel, a la altura de la barra de nivel de las recetas.
+    tp.title = tp:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    tp.title:SetPoint("TOPLEFT", MODERN and 66 or 20, MODERN and -28 or -30)
+    tp.skill = tp:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    tp.skill:SetPoint("TOPLEFT", tp.title, "BOTTOMLEFT", 0, -3)
+
+    -- Panel único, a todo el ancho.
+    local panel = CreatePanel(PANEL_X, false, tp)
+    panel:SetWidth(WIDTH - 2 * PANEL_X)
+
+    -- Volver a las recetas: donde estaba el botón "Instructores".
+    local back = CreateFrame("Button", nil, tp, "UIPanelButtonTemplate")
+    back:SetSize(120, 22)
+    back:SetPoint("BOTTOMRIGHT", panel, "TOPRIGHT", 0, 44)
+    back:SetText(L.TRAINERS_BACK)
+    back:SetScript("OnClick", function()
+        f.SelectTab("recipes")
+        UpdateProfessionButtons()
+        Refresh()
+    end)
+
+    -- Selector de profesión: un icono por profesión, las tuyas primero (en
+    -- color) y las demás en gris. A la altura del buscador de las recetas.
+    tp.profIcons = {}
+    local function ProfIcon(key)
+        local b = tp.profIcons[key]
+        if b then return b end
+        b = CreateFrame("Button", nil, tp)
+        b:SetSize(26, 26)
+        b.icon = b:CreateTexture(nil, "ARTWORK")
+        b.icon:SetAllPoints()
+        b.icon:SetTexture(ns.GetProfessionIcon(key))
+        b:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
+        b.sel = b:CreateTexture(nil, "OVERLAY")
+        b.sel:SetPoint("TOPLEFT", -3, 3)
+        b.sel:SetPoint("BOTTOMRIGHT", 3, -3)
+        b.sel:SetTexture("Interface\\Buttons\\CheckButtonHilight")
+        b.sel:SetBlendMode("ADD")
+        b.key = key
+        b:SetScript("OnClick", function(self)
+            state.trainersProf = self.key
+            UpdateTrainersPage()
+        end)
+        b:SetScript("OnEnter", function(self)
+            local s = ns.professionSkills[self.key]
+            tip:SetOwner(self, "ANCHOR_TOP")
+            tip:SetText(ns.GetProfessionName(self.key))
+            if s then
+                tip:AddLine(("%d/%d"):format(s.rank, s.max), 1, 1, 1)
+            else
+                tip:AddLine(L.NOT_LEARNED, 0.6, 0.6, 0.6)
+            end
+            tip:Show()
+        end)
+        b:SetScript("OnLeave", function() tip:Hide() end)
+        tp.profIcons[key] = b
+        return b
+    end
+
+    -- Crédito de los datos (lo exige ForeverDB), debajo del panel.
+    local credit = tp:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    credit:SetPoint("TOPRIGHT", panel, "BOTTOMRIGHT", -6, -12)
+    credit:SetText(L.DATA_CREDIT)
+
+    -- Contenido con scroll.
+    tp.scroll = CreateFrame("ScrollFrame", "RecipeFinderTrainersScroll", tp, "UIPanelScrollFrameTemplate")
+    tp.scroll:SetPoint("TOPLEFT", panel, "TOPLEFT", 12, -10)
+    tp.scroll:SetPoint("BOTTOMRIGHT", panel, "BOTTOMRIGHT", -30, 8)
+    tp.child = CreateFrame("Frame", nil, tp.scroll)
+    tp.child:SetSize(WIDTH - 2 * PANEL_X - 12 - 30, 10)
+    tp.scroll:SetScrollChild(tp.child)
+    tp.texts, tp.boxes, tp.headers, tp.entries, tp.maps = {}, {}, {}, {}, {}
+
+    local function NewText()
+        local fs = tp.child:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+        fs:SetJustifyH("LEFT")
+        fs:SetJustifyV("TOP")
+        fs:SetSpacing(3)
+        return fs
+    end
+    local function NewBox()
+        local o = CreateFrame("Frame", nil, tp.child)
+        o.bg = o:CreateTexture(nil, "BACKGROUND")
+        o.bg:SetAllPoints()
+        o.bg:SetColorTexture(1, 0.82, 0, 0.08)
+        o.edge = o:CreateTexture(nil, "BORDER")
+        o.edge:SetPoint("TOPLEFT")
+        o.edge:SetPoint("BOTTOMLEFT")
+        o.edge:SetWidth(3)
+        o.edge:SetColorTexture(1, 0.82, 0, 0.8)
+        o.text = o:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+        o.text:SetPoint("TOPLEFT", 14, -9)
+        o.text:SetJustifyH("LEFT")
+        o.text:SetJustifyV("TOP")
+        o.text:SetSpacing(5)
+        return o
+    end
+    -- Línea de rangos: cuatro pestañas (nombre, tramo, estado) sobre una
+    -- barra de 0 a 300 con tu habilidad rellena y tu tope marcado.
+    local TRACK_TABS, TRACK_BAR = 54, 10
+    local function GetTrack()
+        if tp.track then return tp.track end
+        local o = CreateFrame("Frame", nil, tp.child)
+        o.segs = {}
+        for i = 1, #ns.PROFESSION_RANKS do
+            local b = CreateFrame("Button", nil, o)
+            b.bg = b:CreateTexture(nil, "BACKGROUND")
+            b.bg:SetAllPoints()
+            b.edge = b:CreateTexture(nil, "BORDER")
+            b.edge:SetPoint("BOTTOMLEFT")
+            b.edge:SetPoint("BOTTOMRIGHT")
+            b.edge:SetHeight(2)
+            b.edge:SetColorTexture(1, 0.82, 0, 0.9)
+            b:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
+            b.name = b:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+            b.name:SetPoint("TOP", 0, -6)
+            b.range = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+            b.range:SetPoint("TOP", b.name, "BOTTOM", 0, -2)
+            b.status = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+            b.status:SetPoint("TOP", b.range, "BOTTOM", 0, -3)
+            b.index = i
+            b:SetScript("OnClick", function(self)
+                state.trainersRank = self.index
+                UpdateTrainersPage()
+            end)
+            o.segs[i] = b
+        end
+        o.bar = o:CreateTexture(nil, "BACKGROUND")
+        o.bar:SetColorTexture(0, 0, 0, 0.6)
+        o.fill = o:CreateTexture(nil, "ARTWORK")
+        o.fill:SetColorTexture(1, 0.82, 0, 0.85)
+        o.cap = o:CreateTexture(nil, "OVERLAY")
+        o.cap:SetColorTexture(1, 0.3, 0.2, 1)
+        o.ticks = {}
+        for i = 1, #ns.PROFESSION_RANKS - 1 do
+            o.ticks[i] = o:CreateTexture(nil, "OVERLAY")
+            o.ticks[i]:SetColorTexture(0.1, 0.1, 0.1, 1)
+        end
+        o.you = o:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        tp.track = o
+        return o
+    end
+    -- Dibuja la línea de rangos; devuelve su alto.
+    local function DrawTrack(t, y, width)
+        local o = GetTrack()
+        o:ClearAllPoints()
+        o:SetPoint("TOPLEFT", 0, -y)
+        o:SetSize(width, TRACK_TABS + TRACK_BAR + 26)
+        o:Show()
+        local n = #t.segs
+        local segW = width / n
+        for i, s in ipairs(t.segs) do
+            local b = o.segs[i]
+            b:ClearAllPoints()
+            b:SetPoint("TOPLEFT", (i - 1) * segW + 1, 0)
+            b:SetSize(segW - 2, TRACK_TABS)
+            local sel = i == t.selected
+            if sel then
+                b.bg:SetColorTexture(1, 0.82, 0, 0.18)
+            else
+                b.bg:SetColorTexture(1, 1, 1, s.learned and 0.06 or 0.03)
+            end
+            b.edge:SetShown(sel)
+            b.name:SetText(s.name)
+            b.name:SetTextColor(sel and 1 or (s.learned and 0.9 or 0.7), sel and 0.82 or (s.learned and 0.75 or 0.7),
+                sel and 0 or (s.learned and 0.3 or 0.7))
+            b.range:SetText(s.range)
+            b.status:SetText(s.status)
+            SetGlow(b, s.available) -- (puedes aprenderlo ya)
+        end
+        -- Barra: 0..300, en cuatro tramos iguales de 75.
+        local barY = TRACK_TABS + 6
+        o.bar:ClearAllPoints()
+        o.bar:SetPoint("TOPLEFT", 0, -barY)
+        o.bar:SetSize(width, TRACK_BAR)
+        for i, tick in ipairs(o.ticks) do
+            tick:ClearAllPoints()
+            tick:SetPoint("TOPLEFT", i * segW - 1, -barY)
+            tick:SetSize(2, TRACK_BAR)
+        end
+        if t.rank then
+            local fillW = math.max(1, width * math.min(t.rank, t.top) / t.top)
+            o.fill:ClearAllPoints()
+            o.fill:SetPoint("TOPLEFT", 0, -barY)
+            o.fill:SetSize(fillW, TRACK_BAR)
+            o.fill:Show()
+            o.cap:ClearAllPoints()
+            o.cap:SetPoint("TOPLEFT", math.min(width - 2, width * math.min(t.max, t.top) / t.top - 1), -(barY - 3))
+            o.cap:SetSize(2, TRACK_BAR + 6)
+            o.cap:Show()
+            o.you:SetText(L.GUIDE_YOU:format(t.rank, t.max))
+            local half = o.you:GetStringWidth() / 2
+            local x = math.max(half, math.min(width - half, fillW))
+            o.you:ClearAllPoints()
+            o.you:SetPoint("TOP", o, "TOPLEFT", x, -(barY + TRACK_BAR + 4))
+            o.you:Show()
+        else
+            o.fill:Hide()
+            o.cap:Hide()
+            o.you:Hide()
+        end
+        return TRACK_TABS + TRACK_BAR + 26
+    end
+
+    -- Mapa de una zona dibujado con las texturas del propio juego (como el
+    -- mapa del mundo), con un marcador; clic = abrir el mapa con marcador.
+    local MAP_WIDTH, IMAGE_WIDTH = 320, 400
+    local function NewMapFigure()
+        local o = CreateFrame("Button", nil, tp.child)
+        o.map = CreateFrame("Frame", nil, o)
+        o.map:SetPoint("TOPLEFT", 2, -2)
+        if o.map.SetClipsChildren then o.map:SetClipsChildren(true) end
+        o.border = o:CreateTexture(nil, "BACKGROUND")
+        o.border:SetPoint("TOPLEFT", o.map, -2, 2)
+        o.border:SetPoint("BOTTOMRIGHT", o.map, 2, -2)
+        o.border:SetColorTexture(0.6, 0.5, 0.3, 0.9)
+        o.tiles = {}
+        o.pin = o.map:CreateTexture(nil, "OVERLAY")
+        o.pin:SetSize(22, 22)
+        o.pin:SetTexture("Interface\\TargetingFrame\\UI-RaidTargetingIcon_1")
+        o.glow = o.map:CreateTexture(nil, "OVERLAY", nil, -1)
+        o.glow:SetSize(40, 40)
+        o.glow:SetPoint("CENTER", o.pin)
+        o.glow:SetTexture("Interface\\Cooldown\\star4")
+        o.glow:SetVertexColor(1, 0.85, 0.2, 0.8)
+        o.glow:SetBlendMode("ADD")
+        o.text = o:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+        o.text:SetJustifyH("LEFT")
+        o.text:SetJustifyV("TOP")
+        o.text:SetSpacing(3)
+        o:SetScript("OnClick", function(self) if self.npc then ns.ShowNpcOnMap(self.npc) end end)
+        o:SetScript("OnEnter", function(self)
+            if not self.drawn then return end
+            tip:SetOwner(self.map, "ANCHOR_RIGHT")
+            tip:SetText(MAP_ICON .. " " .. L.GUIDE_MAP)
+            tip:Show()
+        end)
+        o:SetScript("OnLeave", function() tip:Hide() end)
+        return o
+    end
+    -- Dibuja el mapa (uiMapID) a este ancho; devuelve su alto o nil si el
+    -- juego no da sus texturas.
+    local function DrawMapArt(o, mapID, width)
+        local layers = C_Map and C_Map.GetMapArtLayers and C_Map.GetMapArtLayers(mapID)
+        local layer = layers and layers[1]
+        local textures = layer and C_Map.GetMapArtLayerTextures and C_Map.GetMapArtLayerTextures(mapID, 1)
+        if not (textures and #textures > 0 and layer.layerWidth > 0 and layer.tileWidth > 0) then return nil end
+        local scale = width / layer.layerWidth
+        local height = layer.layerHeight * scale
+        o.map:SetSize(width, height)
+        local cols = math.ceil(layer.layerWidth / layer.tileWidth)
+        for i, file in ipairs(textures) do
+            local t = o.tiles[i] or o.map:CreateTexture(nil, "ARTWORK")
+            o.tiles[i] = t
+            local col, row = (i - 1) % cols, math.floor((i - 1) / cols)
+            t:ClearAllPoints()
+            t:SetPoint("TOPLEFT", col * layer.tileWidth * scale, -row * layer.tileHeight * scale)
+            t:SetSize(layer.tileWidth * scale, layer.tileHeight * scale)
+            t:SetTexture(file)
+            t:Show()
+        end
+        for i = #textures + 1, #o.tiles do o.tiles[i]:Hide() end
+        return height
+    end
+
+    function UpdateTrainersPage(keepScroll)
+        if not tp:IsShown() then return end
+        local mine, rest = TrainerProfessionOrder()
+        local prof = state.trainersProf
+        if not (prof and (ns.PROFESSIONS[prof] or ns.GATHERING[prof])) then prof = mine[1] or rest[1] end
+        state.trainersProf = prof
+
+        -- Cabecera.
+        local s = ns.professionSkills[prof]
+        tp.title:SetText((MODERN and "" or ("|T" .. ns.GetProfessionIcon(prof) .. ":20:20|t "))
+            .. L.TRAINERS_TITLE:format(ns.GetProfessionName(prof)))
+        if s then
+            local current = ns.PROFESSION_RANKS[ns.GetRankIndex(s.max)]
+            tp.skill:SetText(L.TRAINERS_YOUR_SKILL:format(s.rank, s.max, current and L["RANK_" .. current.key] or "?"))
+        else
+            tp.skill:SetText(ColorText("999999", L.NOT_LEARNED))
+        end
+        if MODERN and f.SetPortraitToAsset then f:SetPortraitToAsset(ns.GetProfessionIcon(prof)) end
+
+        -- Selector.
+        local x = 22
+        local function place(key, owned)
+            local b = ProfIcon(key)
+            b:ClearAllPoints()
+            b:SetPoint("TOPLEFT", x, -62)
+            b.icon:SetDesaturated(not owned)
+            b.icon:SetAlpha(owned and 1 or 0.6)
+            SetGlow(b, ns.GetLearnableRank(key) ~= nil) -- (puede subir de rango)
+            b.sel:SetShown(key == prof)
+            b:Show()
+            x = x + 30
+        end
+        for _, key in ipairs(mine) do place(key, true) end
+        if #mine > 0 then x = x + 12 end
+        for _, key in ipairs(rest) do place(key, false) end
+        -- Las pestañas de la derecha: encendida la de esta profesión.
+        for _, b in ipairs(f.profButtons) do b:SetChecked(b.key == prof) end
+        if f.otherTab then f.otherTab:SetChecked(false) end
+
+        -- Contenido.
+        local scrollPos = tp.scroll:GetVerticalScroll()
+        local blocks = BuildTrainerGuide(prof)
+        local width = tp.child:GetWidth()
+        local y = 0
+        local used = { texts = 0, boxes = 0, headers = 0, entries = 0, maps = 0 }
+        local function take(pool, create)
+            used[pool] = used[pool] + 1
+            local o = tp[pool][used[pool]] or create()
+            tp[pool][used[pool]] = o
+            o:ClearAllPoints()
+            o:Show()
+            return o
+        end
+        local trackShown = false
+        for i, b in ipairs(blocks) do
+            if b.track then
+                y = y + DrawTrack(b.track, y, width) + 8
+                trackShown = true
+            elseif b.header then
+                if i > 1 then y = y + 10 end
+                local h = take("headers", function() return CreateSectionHeader(tp.child, function() UpdateTrainersPage(true) end) end)
+                h:SetPoint("TOPLEFT", 0, -y)
+                h:SetWidth(width)
+                h.key = b.header
+                SetHeaderCollapsed(h, b.collapsed)
+                h.icon:SetTexture(b.icon)
+                h.label:SetText(b.title)
+                h.extra:SetText(b.extra or "")
+                y = y + HEADER_HEIGHT + 6
+            elseif b.grid then
+                local gap = 8
+                local colWidth = (width - gap) / 2
+                for k, e in ipairs(b.grid) do
+                    local r = take("entries", function() return CreateEntryRow(tp.child) end)
+                    local col, row = (k - 1) % 2, math.floor((k - 1) / 2)
+                    r:SetPoint("TOPLEFT", col * (colWidth + gap), -(y + row * (ENTRY_TWO_LINES + 2)))
+                    r:SetSize(colWidth, ENTRY_TWO_LINES)
+                    r.bg:SetShown(row % 2 == 0)
+                    r.name:SetText(e.name .. ((e.sub or "") ~= "" and (" " .. e.sub) or ""))
+                    r.right:SetText(e.right or "")
+                    r.pin:Show()
+                    r.loc:Show()
+                    r.pin:SetDesaturated(not e.clickable)
+                    r.loc:SetText(e.clickable and ColorText("4da6ff", e.loc)
+                        or ColorText("888888", e.loc or L.UNKNOWN_LOCATION))
+                    r.kind, r.id, r.clickable, r.chanceTip = e.kind, e.id, e.clickable, e.chanceTip
+                end
+                y = y + math.ceil(#b.grid / 2) * (ENTRY_TWO_LINES + 2) + 6
+            elseif b.map then
+                local o = take("maps", NewMapFigure)
+                o:SetPoint("TOPLEFT", 0, -y)
+                o:SetWidth(width)
+                o.npc = b.npc
+                local mapHeight
+                local mapWidth = b.image and IMAGE_WIDTH or MAP_WIDTH
+                if b.image then
+                    -- Imagen propia (ya lleva sus marcas): en vez del mapa.
+                    local img = b.image
+                    mapHeight = mapWidth * img.h / img.w
+                    o.map:SetSize(mapWidth, mapHeight)
+                    o.photo = o.photo or o.map:CreateTexture(nil, "ARTWORK")
+                    o.photo:SetAllPoints()
+                    o.photo:SetTexture(img.file)
+                    o.photo:SetTexCoord(0, img.w / img.tw, 0, img.h / img.th)
+                    o.photo:Show()
+                    for _, t in ipairs(o.tiles) do t:Hide() end
+                else
+                    if o.photo then o.photo:Hide() end
+                    mapHeight = DrawMapArt(o, b.map, mapWidth)
+                end
+                o.drawn = mapHeight and true or false
+                o.map:SetShown(o.drawn)
+                o.border:SetShown(o.drawn)
+                o.pin:SetShown(o.drawn and not b.image)
+                o.glow:SetShown(o.drawn and not b.image)
+                o.text:ClearAllPoints()
+                if o.drawn then
+                    o.pin:ClearAllPoints()
+                    o.pin:SetPoint("CENTER", o.map, "TOPLEFT", b.x * mapWidth, -b.y * mapHeight)
+                    o.text:SetPoint("TOPLEFT", o.map, "TOPRIGHT", 16, 0)
+                    o.text:SetWidth(width - mapWidth - 22)
+                else
+                    -- Sin texturas del mapa: sólo el texto (clic = mapa).
+                    o.text:SetPoint("TOPLEFT", 4, 0)
+                    o.text:SetWidth(width - 8)
+                end
+                o.text:SetText(b.text)
+                local h = math.max(mapHeight and (mapHeight + 4) or 0, o.text:GetStringHeight())
+                o:SetHeight(h)
+                y = y + h + 12
+            elseif b.box then
+                local o = take("boxes", NewBox)
+                o:SetPoint("TOPLEFT", 0, -y)
+                o:SetWidth(width)
+                o.text:SetWidth(width - 28)
+                o.text:SetText(b.box)
+                local h = o.text:GetStringHeight() + 18
+                o:SetHeight(h)
+                y = y + h + 12
+            else
+                local fs = take("texts", NewText)
+                fs:SetPoint("TOPLEFT", 4, -y)
+                fs:SetWidth(width - 8)
+                fs:SetText(b.text)
+                y = y + fs:GetStringHeight() + 8
+            end
+        end
+        for pool, n in pairs(used) do
+            for i = n + 1, #tp[pool] do tp[pool][i]:Hide() end
+        end
+        if tp.track and not trackShown then tp.track:Hide() end
+        tp.child:SetHeight(y + 10)
+        tp.scroll:SetVerticalScroll(keepScroll and math.min(scrollPos, tp.scroll:GetVerticalScrollRange()) or 0)
+    end
+
+    -- Abre la pantalla en una profesión (o en la última que se vio).
+    function f.OpenTrainers(prof)
+        if prof then state.trainersProf = prof end
+        state.trainersRank = nil -- (al abrir, tu siguiente rango)
+        f.SelectTab("trainers")
+        UpdateTrainersPage()
+    end
+end
+
 local function CreateBrowser()
     local f = CreateFrame("Frame", "RecipeFinderFrame", UIParent,
         MODERN and "PortraitFrameTemplate" or "BasicFrameTemplateWithInset")
@@ -1454,6 +2223,28 @@ local function CreateBrowser()
     f.empty:SetPoint("CENTER")
     f.empty:SetText(L.NO_PROFESSIONS)
 
+    -- Botón "Instructores", arriba a la derecha (a la altura de la barra de
+    -- nivel, sobre el detalle; se coloca al crear el panel del detalle): abre
+    -- la pantalla de instructores (guía de rangos) de esta profesión.
+    local trainersButton = CreateFrame("Button", nil, page, "UIPanelButtonTemplate")
+    trainersButton:SetSize(120, 22)
+    f.trainersButton = trainersButton
+    trainersButton.icon = trainersButton:CreateTexture(nil, "OVERLAY")
+    trainersButton.icon:SetSize(16, 16)
+    trainersButton.icon:SetPoint("LEFT", 6, 0)
+    trainersButton.icon:SetTexture(CATEGORIES.trainer.icon)
+    trainersButton:SetText("    " .. L.TRAINERS_BUTTON)
+    trainersButton:SetScript("OnClick", function()
+        f.OpenTrainers(state.prof)
+    end)
+    trainersButton:SetScript("OnEnter", function(self)
+        tip:SetOwner(self, "ANCHOR_TOP")
+        tip:SetText(L.TRAINERS_BUTTON)
+        tip:AddLine(L.TRAINERS_BUTTON_DESC, 1, 1, 1, true)
+        tip:Show()
+    end)
+    trainersButton:SetScript("OnLeave", function() tip:Hide() end)
+
     -- Buscador
     -- Con el estilo de Forever, el buscador del juego (lupa, "Buscar" y botón
     -- para borrar); sus propios scripts se mantienen, el nuestro se añade.
@@ -1627,6 +2418,7 @@ local function CreateBrowser()
     local function SelectTab(name)
         f.recipesPage:SetShown(name == "recipes")
         f.optionsPage:SetShown(name == "options")
+        if f.trainersPage then f.trainersPage:SetShown(name == "trainers") end
         if f.gear then f.gear:SetChecked(name == "options") end
         for _, b in ipairs(f.profButtons) do
             b:SetChecked(name == "recipes" and not state.other and not state.pinnedView and b.key == state.prof)
@@ -1645,9 +2437,11 @@ local function CreateBrowser()
     -- lista de recetas; el detalle deja ver el fondo de la página, un poco
     -- oscurecido para que se lea bien. Si no, fondo oscuro y borde fino.
     local INSET = MODERN and HasTemplate("InsetFrameTemplate")
-    local function CreatePanel(x, listBackground)
+    -- parent: dónde se crea (por defecto, la página de recetas).
+    local function CreatePanel(x, listBackground, parent)
+        parent = parent or page
         if INSET then
-            local p = CreateFrame("Frame", nil, page, "InsetFrameTemplate")
+            local p = CreateFrame("Frame", nil, parent, "InsetFrameTemplate")
             p:SetPoint("TOPLEFT", x, PANEL_TOP)
             p:SetSize(PANEL_WIDTH, PANEL_HEIGHT)
             -- Fondo opaco y, encima, el degradado de los recuadros de la
@@ -1671,10 +2465,10 @@ local function CreateBrowser()
                     card:SetTexCoord(info.leftTexCoord, info.rightTexCoord, top, info.bottomTexCoord)
                 end
             end
-            p:SetFrameLevel(page:GetFrameLevel()) -- por debajo de filas y texto
+            p:SetFrameLevel(parent:GetFrameLevel()) -- por debajo de filas y texto
             return p
         end
-        local p = CreateFrame("Frame", nil, page, "BackdropTemplate")
+        local p = CreateFrame("Frame", nil, parent, "BackdropTemplate")
         p:SetPoint("TOPLEFT", x, PANEL_TOP)
         p:SetSize(PANEL_WIDTH, PANEL_HEIGHT)
         p:SetBackdrop({
@@ -1685,7 +2479,7 @@ local function CreateBrowser()
         })
         p:SetBackdropColor(0, 0, 0, 0.35)
         p:SetBackdropBorderColor(0.5, 0.5, 0.5, 1)
-        p:SetFrameLevel(page:GetFrameLevel()) -- por debajo de filas y texto
+        p:SetFrameLevel(parent:GetFrameLevel()) -- por debajo de filas y texto
         return p
     end
     local listPanel = CreatePanel(PANEL_X, true)
@@ -1740,6 +2534,9 @@ local function CreateBrowser()
     end
     f.ShowBopCheck(false)
     local detailPanel = CreatePanel(RIGHT_X)
+    -- Botón "Instructores": alineado a la derecha del detalle, por encima del
+    -- icono y la estrella de la receta (que llegan a 42 px sobre el panel).
+    f.trainersButton:SetPoint("BOTTOMRIGHT", detailPanel, "TOPRIGHT", 0, 44)
 
     -- Crédito de los datos (lo exige ForeverDB): debajo del detalle, a la
     -- derecha. Al pasar el ratón, el enlace (el juego no abre webs).
@@ -1762,6 +2559,8 @@ local function CreateBrowser()
         tip:Hide()
     end)
     credit:SetScript("OnClick", function() SelectTab("options") end)
+
+    BuildTrainersPage(f, CreatePanel) -- pantalla de instructores (oculta)
 
     -- Lista
     local scroll = CreateFrame("ScrollFrame", "RecipeFinderListScroll", page, "FauxScrollFrameTemplate")
@@ -2011,6 +2810,7 @@ local function CreateBrowser()
                 e.text = e:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
                 e.text:SetPoint("LEFT", e.icon, "RIGHT", 6, 0)
                 e:SetScript("OnClick", function(self)
+                    local onTrainers = f.trainersPage:IsShown()
                     state.prof = self.key
                     state.other = true
                     state.pinnedView = false
@@ -2019,6 +2819,7 @@ local function CreateBrowser()
                     SelectTab("recipes")
                     UpdateProfessionButtons()
                     Refresh()
+                    if onTrainers then f.OpenTrainers(self.key) end
                 end)
                 otherMenu.entries[i] = e
             end
@@ -2058,6 +2859,7 @@ local function CreateBrowser()
         UpdateTitle()
         UpdateProfessionButtons()
         Refresh()
+        UpdateTrainersPage() -- (sólo si está abierta)
     end)
     return f
 end
@@ -2065,6 +2867,14 @@ end
 function ns.ToggleBrowser()
     frame = frame or CreateBrowser()
     frame:SetShown(not frame:IsShown())
+end
+
+-- Abre la ventana en la guía de instructores (/rfinder trainers). prof:
+-- profesión que mostrar (si no, la de la lista o la primera que tengas).
+function ns.ShowTrainers(prof)
+    frame = frame or CreateBrowser()
+    frame:Show()
+    frame.OpenTrainers(prof)
 end
 
 -- Abre la ventana directamente en la pestaña de opciones.

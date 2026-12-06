@@ -27,6 +27,13 @@ for (const line of toc.split(/\r?\n/)) {
 for (const extra of ["README.md", "LICENSE"]) {
     if (fs.existsSync(path.join(ROOT, extra))) files.push(extra);
 }
+// Imágenes que usa el addon (Textures/, p. ej. la de Annora en Uldaman).
+const TEXTURES = path.join(ROOT, "Textures");
+if (fs.existsSync(TEXTURES)) {
+    for (const f of fs.readdirSync(TEXTURES)) {
+        if (/\.(tga|blp)$/i.test(f)) files.push("Textures/" + f);
+    }
+}
 for (const f of files) {
     if (f.startsWith("tools/")) throw new Error("tools/ no se publica: " + f);
     if (!fs.existsSync(path.join(ROOT, f))) throw new Error("Falta " + f);

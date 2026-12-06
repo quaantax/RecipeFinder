@@ -15,6 +15,10 @@ ns.PROFESSIONS = {
     tailoring = 3908,
 }
 
+-- Profesiones de recolección: no tienen recetas (ni pestaña), pero sí
+-- instructores y rangos (guía de instructores y aviso de rango nuevo).
+ns.GATHERING = { herbalism = 2366, mining = 2575, skinning = 8613 }
+
 -- Nombre de un hechizo. Las versiones nuevas del cliente usan C_Spell,
 -- las antiguas GetSpellInfo; así funciona en ambas.
 local function GetSpellName(spellID)
@@ -35,6 +39,9 @@ local PROFESSION_ICONS = {
     fishing = "Interface\\Icons\\Trade_Fishing",
     leatherworking = "Interface\\Icons\\Trade_LeatherWorking",
     tailoring = "Interface\\Icons\\Trade_Tailoring",
+    herbalism = "Interface\\Icons\\Trade_Herbalism",
+    mining = "Interface\\Icons\\Trade_Mining",
+    skinning = "Interface\\Icons\\INV_Misc_Pelt_Wolf_01",
 }
 function ns.GetProfessionIcon(key)
     return PROFESSION_ICONS[key] or "Interface\\Icons\\INV_Misc_QuestionMark"
@@ -129,7 +136,7 @@ function ns.GetVersion()
 end
 
 function ns.GetProfessionName(key)
-    return GetSpellName(ns.PROFESSIONS[key]) or key
+    return GetSpellName(ns.PROFESSIONS[key] or ns.GATHERING[key]) or key
 end
 
 -- Utilidad para mensajes en el chat.
@@ -259,6 +266,8 @@ local SKILL_LINE_IDS = {
     -- Líneas propias de Forever (las profesiones tienen dos IDs).
     [2937] = "alchemy", [2938] = "blacksmithing", [2940] = "enchanting",
     [2941] = "engineering", [2945] = "leatherworking", [2948] = "tailoring",
+    -- Recolección (sólo para los rangos; no son de ns.playerProfessions).
+    [182] = "herbalism", [186] = "mining", [393] = "skinning",
 }
 
 -- Nombres conocidos por si el juego no nos da el nombre traducido.
@@ -272,14 +281,19 @@ local KNOWN_NAMES = {
     fishing = { "fishing", "pesca" },
     leatherworking = { "leatherworking", "peletería" },
     tailoring = { "tailoring", "sastrería" },
+    herbalism = { "herbalism", "herboristería" },
+    mining = { "mining", "minería" },
+    skinning = { "skinning", "desuello" },
 }
 
 -- nombre en minúsculas -> clave interna
 local function BuildNameLookup()
     local byName = {}
-    for key, spellID in pairs(ns.PROFESSIONS) do
-        local name = GetSpellName(spellID)
-        if name then byName[name:lower()] = key end
+    for _, list in ipairs({ ns.PROFESSIONS, ns.GATHERING }) do
+        for key, spellID in pairs(list) do
+            local name = GetSpellName(spellID)
+            if name then byName[name:lower()] = key end
+        end
     end
     for key, names in pairs(KNOWN_NAMES) do
         for _, name in ipairs(names) do byName[name] = key end
@@ -290,6 +304,20 @@ end
 -- Información para /rfinder debug sobre qué método ha funcionado.
 ns.professionScanInfo = {}
 
+-- Nivel y tope de cada profesión, también las de recolección:
+-- ns.professionSkills = { tailoring = { rank = 120, max = 150 }, mining = {...} }
+-- (el tope dice el rango aprendido: 75 aprendiz, 150 oficial...).
+ns.professionSkills = {}
+
+-- Apunta una profesión encontrada por cualquiera de los dos métodos.
+local function SetProfession(key, rank, max)
+    if not key or not rank then return end
+    if ns.PROFESSIONS[key] then ns.playerProfessions[key] = rank end
+    local old = ns.professionSkills[key]
+    -- Si un método no da el tope (0 o nil), nos quedamos con el del otro.
+    ns.professionSkills[key] = { rank = rank, max = (max and max > 0) and max or (old and old.max) or 0 }
+end
+
 -- Método 1: GetProfessions() (API moderna). Devuelve el ID de la línea de
 -- habilidad, así que no depende del idioma.
 local function ScanWithGetProfessions(info)
@@ -298,10 +326,10 @@ local function ScanWithGetProfessions(info)
     info[#info + 1] = "GetProfessions: " .. #indices .. " índices"
     for _, index in pairs(indices) do
         if index then
-            local name, _, rank, _, _, _, skillLine = GetProfessionInfo(index)
-            info[#info + 1] = ("  %s (línea %s, nivel %s)"):format(tostring(name), tostring(skillLine), tostring(rank))
-            local key = SKILL_LINE_IDS[skillLine]
-            if key then ns.playerProfessions[key] = rank end
+            local name, _, rank, max, _, _, skillLine = GetProfessionInfo(index)
+            info[#info + 1] = ("  %s (línea %s, nivel %s/%s)"):format(tostring(name), tostring(skillLine), tostring(rank), tostring(max))
+            -- Si la línea no la conocemos (IDs propios de Forever), por el nombre.
+            SetProfession(SKILL_LINE_IDS[skillLine] or (name and BuildNameLookup()[name:lower()]), rank, max)
         end
     end
 end
@@ -324,11 +352,11 @@ local function ScanWithSkillLines(info)
 
     info[#info + 1] = "GetSkillLineInfo: " .. GetNumSkillLines() .. " líneas"
     for i = 1, GetNumSkillLines() do
-        local name, isHeader, _, rank = GetSkillLineInfo(i)
+        local name, isHeader, _, rank, _, _, max = GetSkillLineInfo(i)
         if not isHeader and name then
             local key = byName[name:lower()]
             if key then
-                ns.playerProfessions[key] = rank
+                SetProfession(key, rank, max)
                 info[#info + 1] = ("  %s -> %s (%d)"):format(name, key, rank)
             end
         end
@@ -349,6 +377,7 @@ end
 
 function ns.ScanProfessions()
     wipe(ns.playerProfessions)
+    wipe(ns.professionSkills)
     local info = {}
     for _, method in ipairs({ ScanWithGetProfessions, ScanWithSkillLines }) do
         local ok, err = pcall(method, info)
@@ -364,6 +393,8 @@ function ns.ScanProfessions()
         -- dado las profesiones; así se guardan en cuanto las tenemos.
         if ns.RememberKnownSpells then ns.RememberKnownSpells() end
     end
+    -- Un poco después: al entrar, el chat aún no está listo.
+    if ns.CheckRankUps then C_Timer.After(2, ns.CheckRankUps) end
 end
 
 ---------------------------------------------------------------------------
@@ -555,6 +586,7 @@ ns.DEFAULT_SETTINGS = {
     shopMarks = true,     -- marca en las recetas del vendedor y la subasta
     merchantChat = true,  -- aviso en el chat al abrir un vendedor con recetas
     dungeonChat = true,   -- aviso en el chat al entrar en una mazmorra con recetas
+    rankAlert = true,     -- aviso al poder aprender el siguiente rango de una profesión
     minimap = true,       -- botón en el minimapa
     minimapAngle = 220,   -- posición del botón alrededor del minimapa (grados)
 }
@@ -1295,6 +1327,176 @@ function handlers.PLAYER_ENTERING_WORLD()
     C_Timer.After(3, AnnounceInstance)
 end
 
+---------------------------------------------------------------------------
+-- Rangos de las profesiones e instructores (guía de instructores)
+---------------------------------------------------------------------------
+-- Tope de cada rango, nivel del personaje y nivel de profesión para
+-- aprenderlo (los de Classic, que Forever mantiene).
+ns.PROFESSION_RANKS = {
+    { key = "APPRENTICE", cap = 75, level = 1, skill = 1 },
+    { key = "JOURNEYMAN", cap = 150, level = 10, skill = 50 },
+    { key = "EXPERT", cap = 225, level = 20, skill = 125 },
+    { key = "ARTISAN", cap = 300, level = 35, skill = 200 },
+}
+
+-- Rango aprendido (1-4) según el tope de la profesión; 0 si no la tiene.
+function ns.GetRankIndex(max)
+    local index = 0
+    for i, r in ipairs(ns.PROFESSION_RANKS) do
+        if (max or 0) >= r.cap then index = i end
+    end
+    return index
+end
+
+-- Instructores de una profesión: lista { npc, rank }, de tu facción (o
+-- de las dos con la opción de la otra facción). rank: el más alto que
+-- enseña (1 aprendiz, 2 oficial, 3 experto, 4 artesano; 0 si no se sabe).
+function ns.GetProfessionTrainers(prof)
+    local list, out = ns.Data.trainers and ns.Data.trainers[prof] or {}, {}
+    for i = 1, #list, 2 do
+        local npc = list[i]
+        if ns.Data.npcs[npc] and ns.IsSourceAvailable({ type = "trainer", npc = npc }) then
+            out[#out + 1] = { npc = npc, rank = list[i + 1] }
+        end
+    end
+    return out
+end
+
+-- Rango que no enseña un instructor (cocina, pesca y primeros auxilios:
+-- Experto es un libro y Artesano una misión). Devuelve el texto ("Se
+-- aprende con el libro X, que vende:") y la lista { npc } de quién vende el
+-- libro o da la misión (de tu facción); nil si lo enseñan los instructores.
+function ns.GetRankSpecial(prof, index)
+    local sp = ns.Data.rankSpecial and ns.Data.rankSpecial[prof] and ns.Data.rankSpecial[prof][index]
+    if not sp then return nil end
+    local how
+    if sp.item then
+        local getInfo = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+        local name = getInfo and getInfo(sp.item)
+        if not name and C_Item and C_Item.RequestLoadItemDataByID then
+            C_Item.RequestLoadItemDataByID(sp.item) -- la próxima vez ya estará traducido
+        end
+        how = L.RANK_BOOK:format(name or sp.itemName or ("#" .. sp.item))
+    elseif sp.quests and sp.quests[1] then
+        local id = sp.quests[1] -- (las de cada facción se llaman igual)
+        local title = C_QuestLog and C_QuestLog.GetTitleForQuestID and C_QuestLog.GetTitleForQuestID(id)
+        local quest = ns.Data.quests[id]
+        how = L.RANK_QUEST:format(title or (quest and quest.name) or ("#" .. id))
+    end
+    local npcs = {}
+    for _, npc in ipairs(sp.npcs or {}) do
+        if ns.Data.npcs[npc] and ns.IsSourceAvailable({ type = "trainer", npc = npc }) then
+            npcs[#npcs + 1] = { npc = npc, rank = index }
+        end
+    end
+    return how, npcs
+end
+
+-- Sitios de pesca de la misión de un rango (Artesano de Pesca: los cuatro
+-- peces de Nat Pagle). Devuelve la lista de IDs de los peces; cada uno es un
+-- lugar "spot" (ns.fishSpots[id] = { name, spawns, zspawns }) para el mapa.
+ns.fishSpots = {}
+function ns.GetRankSpots(prof, index)
+    local sp = ns.Data.rankSpecial and ns.Data.rankSpecial[prof] and ns.Data.rankSpecial[prof][index]
+    local list = sp and sp.spots
+    if not list then return nil end
+    local getInfo = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+    local ids = {}
+    for i = 1, #list, 5 do
+        local id = list[i]
+        local name = getInfo and getInfo(id)
+        if not name and C_Item and C_Item.RequestLoadItemDataByID then
+            C_Item.RequestLoadItemDataByID(id) -- la próxima vez ya estará traducido
+        end
+        ns.fishSpots[id] = { name = name or list[i + 1], spawns = {},
+            zspawns = { list[i + 2], list[i + 3], list[i + 4] } }
+        ids[#ids + 1] = id
+    end
+    return ids
+end
+
+-- Siguiente rango que puede aprender el personaje ahora mismo (índice en
+-- ns.PROFESSION_RANKS), o nil si aún no le toca o ya es artesano.
+function ns.GetLearnableRank(prof)
+    local skill = ns.professionSkills[prof]
+    if not skill or (skill.max or 0) <= 0 then return nil end
+    local nextIndex = ns.GetRankIndex(skill.max) + 1
+    local r = ns.PROFESSION_RANKS[nextIndex]
+    if not r or nextIndex < 2 then return nil end
+    if skill.rank >= r.skill and UnitLevel("player") >= r.level then return nextIndex end
+    return nil
+end
+
+-- ¿Alguna profesión del personaje puede aprender ya su siguiente rango?
+function ns.AnyLearnableRank()
+    for prof in pairs(ns.professionSkills) do
+        if ns.GetLearnableRank(prof) then return true end
+    end
+    return false
+end
+
+-- "Nombre (Zona)" de los primeros instructores que enseñan ese rango: antes
+-- los de ese mismo rango (suelen estar en las capitales) que los de uno más alto.
+-- list: en vez de los instructores, esta lista { npc } (libro o misión).
+local function TrainerSummary(prof, rankIndex, max, list)
+    if not list then
+        list = {}
+        for _, t in ipairs(ns.GetProfessionTrainers(prof)) do
+            if t.rank >= rankIndex then list[#list + 1] = t end
+        end
+    end
+    table.sort(list, function(a, b) if a.rank ~= b.rank then return a.rank < b.rank end return a.npc < b.npc end)
+    local names = {}
+    for _, t in ipairs(list) do
+        if #names < max then
+            local npc = ns.Data.npcs[t.npc]
+            local pos = ns.GetPlacePosition and ns.GetPlacePosition("npc", t.npc)
+            local zone = pos and pos.name -- (sólo la zona, sin coordenadas)
+            names[#names + 1] = npc.name .. (zone and (" (" .. zone .. ")") or "")
+        end
+    end
+    return names
+end
+
+-- Aviso (chat y centro de la pantalla) cuando una profesión llega al
+-- nivel con el que se aprende el siguiente rango. Una vez por rango y
+-- personaje (charDB.rankAlerts[prof] = tope que tenía al avisar).
+function ns.CheckRankUps()
+    -- El brillo del botón "Instructores" va aparte del aviso (siempre).
+    if ns.UpdateTrainersGlow then ns.UpdateTrainersGlow() end
+    if not (charDB and ns.GetSetting("rankAlert")) then return end
+    charDB.rankAlerts = charDB.rankAlerts or {}
+    for prof, skill in pairs(ns.professionSkills) do
+        local index = ns.GetLearnableRank(prof)
+        if index and charDB.rankAlerts[prof] ~= skill.max then
+            charDB.rankAlerts[prof] = skill.max
+            local r = ns.PROFESSION_RANKS[index]
+            local text = L.RANK_UP:format(L["RANK_" .. r.key], ns.GetProfessionName(prof), ns.PROFESSION_RANKS[index - 1].cap, r.cap)
+            local icon = "|T" .. ns.GetProfessionIcon(prof) .. ":16:16|t "
+            ns.Print(icon .. text)
+            local how, special = ns.GetRankSpecial(prof, index)
+            local names = TrainerSummary(prof, index, 3, special)
+            if how then
+                DEFAULT_CHAT_FRAME:AddMessage("  " .. how .. " " .. table.concat(names, ", "))
+            elseif #names > 0 then
+                DEFAULT_CHAT_FRAME:AddMessage("  " .. L.RANK_UP_TRAINERS .. " " .. table.concat(names, ", "))
+            end
+            DEFAULT_CHAT_FRAME:AddMessage("  " .. L.RANK_UP_GUIDE)
+            if RaidNotice_AddMessage and RaidWarningFrame and ChatTypeInfo then
+                RaidNotice_AddMessage(RaidWarningFrame, text, ChatTypeInfo["SYSTEM"])
+            end
+            if PlaySound and SOUNDKIT and SOUNDKIT.UI_PROFESSIONS_NEW_RECIPE_LEARNED_TOAST then
+                pcall(PlaySound, SOUNDKIT.UI_PROFESSIONS_NEW_RECIPE_LEARNED_TOAST)
+            end
+        end
+    end
+end
+
+-- El nivel del personaje también cuenta (oficial a nivel 10, etc.).
+function handlers.PLAYER_LEVEL_UP()
+    C_Timer.After(1, ns.CheckRankUps) -- UnitLevel se actualiza un poco después
+end
+
 for event in pairs(handlers) do
     -- pcall: si un evento no existe en esta versión del juego, lo ignoramos.
     pcall(frame.RegisterEvent, frame, event)
@@ -1492,6 +1694,8 @@ SlashCmdList.RECIPEFINDER = function(msg)
         ns.ShowWelcome()
     elseif msg == "news" or msg == "novedades" then
         ns.ShowNews()
+    elseif msg == "trainers" or msg == "instructores" then
+        if ns.ShowTrainers then ns.ShowTrainers() end
     elseif msg == "auction" then
         if ns.DebugAuctions then ns.DebugAuctions() end
     elseif msg == "plates" then

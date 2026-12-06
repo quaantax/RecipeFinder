@@ -48,6 +48,14 @@ const PROFESSIONS = {
     engineering: "engineering", leatherworking: "leatherworking", tailoring: "tailoring",
     cooking: "cooking", "first-aid": "firstaid", fishing: "fishing",
 };
+// Profesiones de las que guardamos los instructores (guía de rangos): las de
+// recetas y las de recolección.
+const TRAINER_PROFESSIONS = { ...PROFESSIONS, mining: "mining", herbalism: "herbalism", skinning: "skinning" };
+// Qué rango enseña cada instructor, y los rangos que son un libro o una
+// misión: a mano, contrastado en guías de Forever y de Classic (ver el
+// archivo). ForeverDB no lo dice y el título de los NPC engaña.
+const TRAINER_RANKS = require("./trainer-ranks.js");
+
 // Subclase de objeto "Receta" -> profesión (para las fuentes de Questie).
 const SUBCLASS_PROF = {
     1: "leatherworking", 2: "tailoring", 3: "engineering", 4: "blacksmithing",
@@ -486,6 +494,102 @@ function questieSources(itemID) {
 
     for (const list of worldDrops.values()) list.sort((a, b) => b[1] - a[1]);
 
+    // --- Instructores de cada profesión (guía de rangos) -------------------------
+    // Los instructores salen de ForeverDB (primera página de /professions/<slug>)
+    // y su rango de tools/trainer-ranks.js, por nombre. Los de la tabla que
+    // ForeverDB no tiene (Annora, en Uldaman, o los nuevos de Forever) se
+    // buscan en los NPC ya conocidos y en QuestieDB.
+    const SIDE = { alliance: "Alliance", horde: "Horde" };
+    const knownByName = new Map(); // nombre -> id (NPC ya en los datos)
+    for (const [id, n] of npcs) if (!knownByName.has(n.name)) knownByName.set(n.name, id);
+    const unresolved = [];
+    // NPC por nombre: el que tiene posición, si hay varios en QuestieDB.
+    function npcNamed(name) {
+        if (knownByName.has(name)) return knownByName.get(name);
+        bossNpc("", ""); // (crea el índice de nombres de QuestieDB)
+        const ids = (questieNpcsByName.get(name) || []).slice().sort((x, y) => {
+            const px = zoneSpawns(qget("Npc", x).spawns, qget("Npc", x).zoneID);
+            const py = zoneSpawns(qget("Npc", y).spawns, qget("Npc", y).zoneID);
+            return (py.count > 0) - (px.count > 0) || x - y;
+        });
+        if (!ids.length) return null;
+        const id = questieNpc(ids[0], name);
+        knownByName.set(name, id);
+        return id;
+    }
+    const profTrainers = new Map(); // prof -> [[npcID, rango], ...]
+    const notOnList = [];
+    for (const [slug, prof] of Object.entries(TRAINER_PROFESSIONS)) {
+        const page = await api(`/professions/${slug}?limit=100&offset=0`);
+        const fdbByName = new Map();
+        for (const t of (page && page.data && page.data.trainers) || []) {
+            if (t.npcId) fdbByName.set(t.name, t);
+        }
+        const rankOf = new Map();
+        for (const [rank, names] of Object.entries(TRAINER_RANKS.ranks[prof] || {})) {
+            for (const name of names) rankOf.set(name, Number(rank));
+        }
+        const list = [], seen = new Set();
+        for (const [name, rank] of rankOf) {
+            const t = fdbByName.get(name);
+            const id = t ? placedNpc({ ...t, faction: SIDE[t.side] || "Both" }) : npcNamed(name);
+            if (!id) { unresolved.push(prof + ": " + name); continue; }
+            if (!seen.has(id)) { seen.add(id); list.push([id, rank]); }
+        }
+        // De ForeverDB pero no en la tabla: rango desconocido (se listan aparte).
+        const exclude = new Set(TRAINER_RANKS.exclude);
+        for (const [name, t] of fdbByName) {
+            if (rankOf.has(name) || exclude.has(name)) continue;
+            const id = placedNpc({ ...t, faction: SIDE[t.side] || "Both" });
+            if (!seen.has(id)) { seen.add(id); list.push([id, 0]); notOnList.push(prof + ": " + name + " (" + id + ")"); }
+        }
+        list.sort((x, y) => y[1] - x[1] || x[0] - y[0]);
+        profTrainers.set(prof, list);
+    }
+    // Posiciones a mano (p. ej. Annora, dentro de Uldaman).
+    for (const [name, place] of Object.entries(TRAINER_RANKS.places)) {
+        const id = knownByName.get(name) || npcNamed(name);
+        const n = id && npcs.get(id);
+        if (!n) { unresolved.push("posición: " + name); continue; }
+        n.zspawns = place.zspawns.slice();
+        n.spawnCount = Math.max(1, n.spawnCount || 0);
+        if (place.dungeon) n.dungeon = place.dungeon;
+    }
+    // Avisos de instructores concretos.
+    const trainerNotes = new Map();
+    for (const [name, key] of Object.entries(TRAINER_RANKS.notes)) {
+        const id = knownByName.get(name) || npcNamed(name);
+        if (id) trainerNotes.set(id, key); else unresolved.push("nota: " + name);
+    }
+    // Rangos que son un libro o una misión (cocina, pesca, primeros auxilios).
+    let questsByName;
+    const rankSpecial = new Map(); // prof -> [[rango, { item, quests, npcs }], ...]
+    for (const [prof, ranks] of Object.entries(TRAINER_RANKS.special)) {
+        const out = [];
+        for (const [rank, sp] of Object.entries(ranks)) {
+            const entry = { npcs: [] };
+            if (sp.item) { entry.item = sp.item; entry.itemName = sp.itemName; }
+            if (sp.spots) entry.spots = sp.spots;
+            if (sp.quest) {
+                if (!questsByName) {
+                    questsByName = new Map();
+                    for (const id of q.ids("Quest")) {
+                        const qq = qget("Quest", id);
+                        if (qq && qq.name) questsByName.set(qq.name, [...(questsByName.get(qq.name) || []), id]);
+                    }
+                }
+                entry.quests = (questsByName.get(sp.quest) || []).map((id) => addQuest(id));
+                if (!entry.quests.length) unresolved.push(prof + ": misión " + sp.quest);
+            }
+            for (const name of sp.npcs) {
+                const id = npcNamed(name);
+                if (id) entry.npcs.push(id); else unresolved.push(prof + ": " + name);
+            }
+            out.push([Number(rank), entry]);
+        }
+        rankSpecial.set(prof, out);
+    }
+
     // Reputación que piden las recetas (Classic): facción y rango (4 amistoso,
     // 5 honorable, 6 reverenciado, 7 exaltado).
     if (fs.existsSync(CLASSIC_DB)) {
@@ -592,6 +696,26 @@ function questieSources(itemID) {
     }
     L.push("}");
     L.push("");
+    L.push("-- [profesión] = { npcID, rango, npcID, rango, ... }: sus instructores. Rango:");
+    L.push("-- 1 aprendiz, 2 oficial, 3 experto, 4 artesano (el más alto que enseña, de tools/trainer-ranks.js); 0 = no se sabe.");
+    L.push("D.trainers = {");
+    for (const [prof, list] of profTrainers) L.push(`    ${prof} = { ${list.map(([id, r]) => id + ", " + r).join(", ")} },`);
+    L.push("}");
+    L.push("");
+    L.push("-- [npcID] = clave del aviso de ese instructor (L.NOTE_<clave>)");
+    L.push("D.trainerNotes = {");
+    for (const [id, key] of [...trainerNotes].sort((x, y) => x[0] - y[0])) L.push(`    [${id}] = "${key}",`);
+    L.push("}");
+    L.push("");
+    L.push("-- [profesión] = { [rango] = { item = libro, itemName, quests = { misiones }, spots = { pez, nombre, uiMapID, x, y, ... }, npcs = { quién lo vende o la da } } }");
+    L.push("-- Rangos que no enseña un instructor.");
+    L.push("D.rankSpecial = {");
+    for (const [prof, list] of rankSpecial) {
+        const parts = list.map(([rank, e]) => `[${rank}] = { ${e.item ? `item = ${e.item}, itemName = ${str(e.itemName || "")}, ` : ""}${e.quests ? `quests = { ${e.quests.join(", ")} }, ` : ""}${e.spots ? `spots = { ${e.spots.map((p) => [p.item, str(p.name), p.map, p.x, p.y].join(", ")).join(", ")} }, ` : ""}npcs = { ${e.npcs.join(", ")} } }`);
+        L.push(`    ${prof} = { ${parts.join(", ")} },`);
+    }
+    L.push("}");
+    L.push("");
     fs.writeFileSync(OUT, L.join("\n"), "utf8");
 
     const all = [...recipes.values()];
@@ -609,6 +733,9 @@ function questieSources(itemID) {
         (bossStats.noNpc.size ? `; sin NPC: ${[...bossStats.noNpc].join(", ")}` : ""));
     const allDrops = [...all.flatMap((r) => r.sources.filter((s) => s.type === "drop").map((s) => s.chance)),
         ...[...worldDrops.values()].flatMap((l) => l.map((e) => e[1]))];
+    console.log(`Instructores: ${[...profTrainers].map(([p, l]) => p + " " + l.length).join(", ")}`);
+    if (unresolved.length) console.log(`Instructores de la tabla sin NPC: ${unresolved.join("; ")}`);
+    if (notOnList.length) console.log(`Instructores de ForeverDB sin rango en la tabla: ${notOnList.join("; ")}`);
     console.log(`Rellenados con el % de Classic: ${classicFilled}`);
     console.log(`Drops con %: ${allDrops.filter((c) => c > 0).length} de ${allDrops.length}`);
     console.log(`Escrito ${OUT} (${(fs.statSync(OUT).size / 1024).toFixed(0)} KB)`);

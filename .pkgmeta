@@ -1,8 +1,15 @@
 package-as: RecipeFinder
 
+# Changelog that CurseForge shows for each new file (the webhook packages
+# every pushed tag).
+manual-changelog:
+  filename: CHANGELOG.md
+  markup-type: markdown
+
 ignore:
   - tools
   - README.md
+  - CHANGELOG.md
   - .editorconfig
   - CURSEFORGE.md
   - dist
