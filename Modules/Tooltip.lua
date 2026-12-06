@@ -18,33 +18,35 @@ local function FormatChance(chance, classic)
 end
 
 ---------------------------------------------------------------------------
--- Tooltip de un mob: "Suelta receta: [Fórmula: ...] 0.75%"
+-- Tooltip de un mob: "Suelta receta: [Fórmula: ...] 0.75%". Las recetas que
+-- te faltan y las fijadas (aunque sean de otra profesión; ns.IsRecipeWanted).
 ---------------------------------------------------------------------------
-local function AddMobLines(tooltip, guid)
+-- npcIDs: el mob (o, si sólo se sabe su nombre, los NPCs que se llaman así).
+local function AddMobLines(tooltip, npcIDs)
     if not ns.GetSetting("tooltipMobs") then return end
-    local npcID = ns.GetNpcIDFromGUID(guid)
-    local list = npcID and ns.npcIndex[npcID]
-    if not list then return end
 
     local headerAdded = false
-    for _, itemID in ipairs(list) do
+    for _, itemID in ipairs(ns.GetWantedRecipesForNpcs(npcIDs)) do
         local recipe = ns.Data.recipes[itemID]
-        if ns.IsRecipeWanted(recipe) then
+        do
             if not headerAdded then
                 tooltip:AddLine(" ")
                 tooltip:AddLine(L.DROPS_RECIPE, 0.2, 0.8, 1)
                 headerAdded = true
             end
             local chance, classic
-            for _, s in ipairs(recipe.sources) do
-                if s.type == "drop" and s.npc == npcID then chance, classic = s.chance, s.classic end
+            for _, id in ipairs(npcIDs) do
+                local c, cl = ns.GetNpcDropChance(itemID, id)
+                if c and (not chance or c > chance) then chance, classic = c, cl end
             end
             -- En rojo si todavía no tienes nivel de profesión suficiente.
             local rank = ns.playerProfessions[recipe.prof] or 0
             local skill = ns.GetRecipeSkill(recipe)
             local skillText = rank < skill and ("|cffff4040(" .. skill .. ")|r ") or ""
+            -- Las fijadas llevan la estrella delante.
+            local star = (ns.IsRecipePinned(itemID) and ns.PIN_ICON_TEXT) and (ns.PIN_ICON_TEXT .. " ") or ""
             tooltip:AddDoubleLine(
-                "  " .. QualityColor(recipe.quality) .. ns.GetRecipeName(itemID) .. "|r",
+                "  " .. star .. QualityColor(recipe.quality) .. ns.GetRecipeName(itemID) .. "|r",
                 skillText .. FormatChance(chance, classic),
                 1, 1, 1, 1, 1, 1)
         end
@@ -177,12 +179,21 @@ end
 
 local function OnUnit(tooltip, data)
     local guid = data and ns.Plain(data.guid)
-    if not guid and tooltip.GetUnit then
-        local ok, _, unit = pcall(tooltip.GetUnit, tooltip)
-        if ok then guid = SafeUnitGUID(unit) end
+    local unit
+    if tooltip.GetUnit then
+        local ok, _, u = pcall(tooltip.GetUnit, tooltip)
+        if ok then unit = ns.Plain(u) end
     end
+    if not guid and unit then guid = SafeUnitGUID(unit) end
     if not guid and UnitExists("mouseover") then guid = SafeUnitGUID("mouseover") end
-    if guid then AddMobLines(tooltip, guid) end
+    if guid then
+        -- GUID visible: sólo si es un NPC (no un jugador con el mismo nombre).
+        local npcID = ns.GetNpcIDFromGUID(guid)
+        if npcID then AddMobLines(tooltip, { npcID }) end
+    else
+        -- Sin GUID (mazmorras): por el nombre del mob.
+        AddMobLines(tooltip, ns.GetUnitNpcIDs(unit or "mouseover"))
+    end
 end
 
 -- data: en el sistema moderno, el juego nos pasa los datos del tooltip, con

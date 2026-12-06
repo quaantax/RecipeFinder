@@ -21,7 +21,8 @@ Shows the profession recipes you are missing in WoW Forever and where to get the
   - **vendors with the price** (money, or the currency or items they ask for) and the **reputation** required;
   - quests and who gives them; trainers and their cost.
 - **Click a location** to open the map and set a waypoint (TomTom supported).
-- **Alerts**: mob tooltips list the recipes they drop that you are missing; a scroll icon on enemy nameplates; a **!** on missing recipes at vendors and the auction house.
+- **Pinned recipes**: pin recipes from any profession, even one this character doesn't have, and see them all with the Pinned button. They show in mob tooltips and nameplates too, and pins are shared by all your characters.
+- **Alerts**: mob tooltips list the recipes they drop that you are missing; the profession icon on enemy nameplates; a **!** on missing recipes at vendors and the auction house; and when you enter a dungeon, chat lists the recipes you want that drop there.
 - **All your characters**: recipe tooltips say who is missing a recipe and who already knows it; you can browse another character's list.
 - **Grouped list**: recipes grouped by equipment slot (head, chest, two-hand...) or item type, with collapsible headers.
 - Search ignores case and accents. English and Spanish interface.
@@ -42,17 +43,24 @@ Say what happened and, if a Lua error shows up, paste it (turn errors on with `/
 - `/rfinder target`: recipes dropped by your target
 - `/rfinder bug`: version info for bug reports
 - `/rfinder welcome`: show the first-run notice again
+- `/rfinder news`: show what's new in this version
 
 ### License
 GPL v3. Source code: https://github.com/quaantax/RecipeFinder
 
-## Changelog for 0.1.3
-- Fixed a Lua error (`UnitGUID`, "secret values") when hovering some mobs in the world.
+## Changelog for 0.2.1
+- **Pinned recipes**: pin recipes from any profession with the star next to the recipe name or by right-clicking it in the list. The new **Pinned** button shows them all, grouped by profession. Pinned recipes show in mob tooltips and nameplates even if the character doesn't have the profession (world drops excepted). Pins are shared by all your characters.
+- Pinning a bind-on-pickup recipe of a profession the character doesn't have asks for confirmation.
+- **Hide BoP** checkbox in the other-professions view.
+- **Nameplates show the profession icon** of the recipes the enemy drops instead of a scroll.
+- **Dungeon alert**: inside dungeons the game hides which mob is which, so when you enter one, chat lists the recipes you want that drop there and who drops them (can be turned off in the options).
+- **Auction house**: the **!** on missing recipes now works in Forever's auction house (also with TSM).
+- **"What's new" window** after updating; `/rfinder news` shows it again.
 
 ## Upload checklist
-- File: `dist/RecipeFinder-0.1.3.zip` (made with `node tools/package.js`).
-- Display name: `RecipeFinder 0.1.3`. Release type: Release.
+- File: `dist/RecipeFinder-0.2.1.zip` (made with `node tools/package.js`).
+- Display name: `RecipeFinder 0.2.1`. Release type: Release.
 - Game version: pick the one that matches WoW Forever (Interface 16001) if CurseForge lists it.
-- Changelog: the "Changelog for 0.1.3" block above.
+- Changelog: the "Changelog for 0.2.1" block above.
 - License: GNU General Public License v3 (GPLv3).
 - Source: https://github.com/quaantax/RecipeFinder ; Issues: https://github.com/quaantax/RecipeFinder/issues

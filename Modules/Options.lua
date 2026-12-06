@@ -21,6 +21,7 @@ local GROUPS = {
     { key = "shops", title = L.OPT_GROUP_SHOPS, options = {
         { key = "shopMarks", label = L.OPT_SHOP_MARKS, desc = L.OPT_SHOP_MARKS_DESC },
         { key = "merchantChat", label = L.OPT_MERCHANT_CHAT, desc = L.OPT_MERCHANT_CHAT_DESC },
+        { key = "dungeonChat", label = L.OPT_DUNGEON_CHAT, desc = L.OPT_DUNGEON_CHAT_DESC },
         { key = "nameplates", label = L.OPT_NAMEPLATES, desc = L.OPT_NAMEPLATES_DESC },
     } },
     { key = "about", title = L.OPT_GROUP_ABOUT },

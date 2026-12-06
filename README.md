@@ -8,7 +8,7 @@ A World of Warcraft **Forever** addon (client `_forever_`, Interface `16001`) th
 - **Same look as Forever's own profession window**: metal frame with a round portrait (the active profession's icon), the profession page background, panels with the same gradient background as the profession page cards, a skill bar ("Enchanting 300/300") and the game's search box. On a client without those textures, the classic look is used.
 - A **tab with the icon** of each of your character's professions on the right edge of the window, like the game's profession tabs (hover for name and skill). The active profession and your skill are shown at the top left.
 - **View another character's list**: the window title ("RecipeFinder - Character") is a dropdown with your saved characters, in their class color and with their profession icons. Pick one and the tabs, list, skill levels, "Can learn now" and "Show learned" switch to theirs. Their data is what was saved the last time you logged in with them (open their profession windows for complete known-recipe detection).
-- **Other professions**: the book tab above the gear opens a dropdown with the professions you don't have. Pick one to see all of its recipes (skill in red, since you don't have it); the tab takes its icon and the header says "(not learned)". Click one of your professions to go back.
+- **Other professions**: the book tab above the gear opens a dropdown with the professions you don't have. Pick one to see all of its recipes (skill in red, since you don't have it); the tab takes its icon and the header says "(not learned)". Click one of your professions to go back. In this view, a **Hide BoP** checkbox under the list (left of "Can learn now", remembered) hides recipes that bind when picked up, since this character couldn't learn or trade them.
 - List of the recipes you **don't know yet** (short names: no "Formula:", "Recipe:"… or "Enchant"), with the required skill in green if you can already learn it or in red if not.
 - Column headers (**Name**, **Source**, **Skill**): click one to sort by it, click again to reverse the order. The active one is white with an arrow, and it is remembered. Default: by required skill.
 - Icons on each row for the ways to get the recipe. Hover an icon for an explanation:
@@ -21,6 +21,7 @@ A World of Warcraft **Forever** addon (client `_forever_`, Interface `16001`) th
   - Gift: container opened from your bags (boxes, sacks, caches…)
 - **Search box** by name and **filter dropdown** by category (Loot, Chest / object, Container, Quest, Vendor, Trainer; all on by default). Above the filter button, the **Show learned** checkbox adds the recipes you already know to the list, greyed out with a green check (remembered).
 - **Group by slot** checkbox, next to "Show learned" (on by default, remembered): the list is split by the equipment slot of what the recipe makes (Head, Chest, Two-Hand…, in character-sheet order), or by item type for things you can't equip (Potion, Food & Drink…). Enchanting recipes are grouped by the slot in their name (Bracer, Cloak…). Each group has a header with its recipe count; click it to collapse or expand it. The chosen sort order applies inside each group.
+- **Pinned recipes**: pin any recipe, from any profession, with the **star** next to its name in the details or by **right-clicking** it in the list (pinned recipes get a small star on their icon). The **Pinned (n)** button next to Filters switches the list to your pinned recipes from every profession, grouped by profession (search and filters still apply); click it again or pick a profession tab to go back. Pinned recipes also show in **mob tooltips and nameplates**, even if they are from a profession this character doesn't have, until the character learns them (world drops excepted: they are never marked on mobs). Pins are shared by all your characters (saved in `RecipeFinderDB.pinned`), so you can farm a recipe on one character for another. Pinning a recipe that **binds when picked up** from a profession this character doesn't have asks for confirmation first, since if it drops this character couldn't learn it or give it to another.
 - **Can learn now** checkbox under the list, on the right: hides recipes that need more skill than you have now (remembered). Not applied when viewing a profession you don't have.
 - Recipe tooltip when holding **Shift** over a row (configurable); it appears outside the window so it doesn't cover the details. Shift + click links the recipe in chat.
 - Hovering the **recipe name** (top of the details) shows what it does: the enchantment's effect or the item it makes. Shift + click links it in chat.
@@ -35,14 +36,16 @@ A World of Warcraft **Forever** addon (client `_forever_`, Interface `16001`) th
   - If the row has a location, **clicking anywhere on it** opens the map on that zone and sets a waypoint (with TomTom if installed, or the game's own waypoint). If the NPC or chest appears in several places, **the one closest to you** is used.
 
 ### Alerts outside the window
-- **Mob tooltips**: "Drops recipes you are missing:" with each recipe and its chance.
-- **Nameplates**: a scroll icon next to enemies that drop recipes you are missing.
+- **Mob tooltips**: "Drops recipes you are missing:" with each recipe and its chance. Pinned recipes are included (with a star), even from professions you don't have.
+- **Nameplates**: the **profession icon** next to enemies that drop recipes you are missing or have pinned (one icon per profession, up to three, e.g. Tailoring and Enchanting; 14 px, centered on the health bar with a small gap).
 - **Recipe item tooltips**: where to get it and **which characters are missing it** ("Missing for: Alice (150), Bob (80)"), in their class color, with their profession skill in green if they can already learn it or in red if not. "Missing for:" is red. Below, **who already knows it** ("Known by: Carol"), in green. This also works for **new Forever recipes** that aren't in the vanilla data: they are recognized as Recipe-class items (the profession comes from the item subclass), and whether you know them comes from the game tooltip's "Already known" line or from the name saved when opening the profession window.
-- **Vendors and auction house**: a **!** on missing recipes: yellow if you are missing it, blue if only another of your characters is (when this one doesn't have the profession). Recipes this character already knows get no mark. When you open a vendor, chat lists its recipes your characters are missing, with the stock if limited.
+- **Vendors and auction house**: a **!** on missing recipes (at the auction house, in the "Buy" results list of Forever's modern auction window; the classic window is also supported): yellow if you are missing it, blue if only another of your characters is (when this one doesn't have the profession). Recipes this character already knows get no mark. When you open a vendor, chat lists its recipes your characters are missing, with the stock if limited.
+
+- **Entering a dungeon or raid**: chat lists the recipes you are missing or have pinned that drop there, with the profession icon, a star for pinned ones, and who drops each (with chance), e.g. "Plans: Crusader's Chain Leggings - Targorr the Dread (3%)". Inside instances Forever hides which mob is which (GUID and name are "secret values"), so nameplates and mob tooltips can't mark them there; this tells you who to look for. Shown once per instance (option "Chat alert when entering a dungeon").
 
 To know what your other characters are missing, each one saves its professions and recipes when it logs in: **log in once with each character** (and open their profession windows for complete detection). Only characters on the same realm and faction are counted.
 
-World drops (recipes dropped by more than 20 mobs) are not flagged on mobs or nameplates, so the whole game isn't covered in alerts.
+World drops (recipes dropped by more than 20 mobs) are not flagged on mobs or nameplates, so the whole game isn't covered in alerts, not even when pinned (they would mark dozens of mobs for a tiny chance).
 
 ### Options
 In the **gear tab** (at the bottom of the right edge of the window) and also in the game's **Options → AddOns → RecipeFinder**. Shared by all your characters.
@@ -68,6 +71,7 @@ In the **gear tab** (at the bottom of the right edge of the window) and also in 
 | `/rfinder target` | Lists the recipes dropped by your target |
 | `/rfinder plates` | Toggles the nameplate icon |
 | `/rfinder welcome` | Shows the first-run notice again |
+| `/rfinder news` | Shows the "What's new" window of this version again |
 | `/rfinder bug` | Shows in chat the version, client build and language to include in a bug report, and opens the options on "About" with the link |
 | `/rfinder debug` | Diagnostics: version, faction, professions and known recipes by method (spell, cache, item, name) |
 | `/rfinder frame [Name]` | Developer helper: describes the UI element under the mouse (name, textures, texts and its children): the first lines go to chat and all of it into `RecipeFinderDB.frameDump` (written to the SavedVariables file on /reload). With a frame name (e.g. `ProfessionsFrame`) or a dotted path (e.g. `ProfessionsFrame.CraftingPage.RecipeList`) it dumps that whole window |
@@ -182,6 +186,16 @@ tools/build-data.js     Data/Locale_*.lua generator (translated names)
 - Chests that don't spawn anywhere in the world (they only exist as a template in the data) aren't counted as a source.
 
 ## Changelog
+### 0.2.1 (2026-12-06)
+- **Pinned recipes**: pin recipes from any profession (star in the details, or right-click in the list) and see them all with the new **Pinned** button next to Filters. Pinned recipes show in mob tooltips and nameplates even if they are from a profession the character doesn't have. Pins are shared by all characters.
+- **Hide BoP** checkbox in the other-professions view: hides recipes that bind when picked up (useless to a character without the profession).
+- Pinning a bind-on-pickup recipe of a profession the character doesn't have asks for confirmation (it couldn't be learned or traded if it drops).
+- The search box and the Filters button are a bit narrower to make room for the Pinned button; the "Show learned" checkbox stays to the right of the skill bar.
+- **Nameplates show the profession icon** instead of a scroll: one per profession of the recipes the enemy drops (up to three), small (14 px), centered on the health bar and a few pixels away from it, so you can tell at a glance what it's for.
+- **"What's new" window**: after updating, the first login shows once (per account) what's new in this version, starting with pinned recipes. `/rfinder news` shows it again. New installs only get the first-run notice. To announce something in a future version, change `NEWS_ID` in `Modules/Welcome.lua` and the `NEWS_TEXT` texts.
+- **Dungeon alert**: inside dungeons and raids Forever hides the GUID and the name of mobs ("secret values"), so nameplates and mob tooltips can't show their recipes there. Instead, when you enter a dungeon or raid, chat lists the recipes you are missing or have pinned that drop there and who drops them (new option, on by default). Where the GUID is hidden but the name isn't, mobs are now recognized by name. `/rfinder target` now also says whether the GUID and the name are hidden, which recipes are pinned or wanted, and what the nameplate shows.
+- **Auction house marks now work in Forever**: the **!** on missing recipes is shown in the results list of the modern auction house (Forever doesn't use the classic window the marks were made for).
+
 ### 0.1.3 (2026-12-05)
 - **Fixed a Lua error when hovering some mobs** (`Tooltip.lua:25: bad argument #1 to 'UnitGUID'`): Forever sometimes gives the tooltip's unit as a "secret" value that `UnitGUID` rejects. The mob tooltip now uses the GUID that comes with the tooltip data, and skips secret values instead of erroring.
 

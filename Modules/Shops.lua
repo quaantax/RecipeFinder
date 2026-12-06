@@ -14,7 +14,9 @@ end
 -- Marca sobre el botón de un objeto (se crea la primera vez).
 -- merchantIndex: su posición en la lista del vendedor. Con ella leemos el
 -- tooltip de ese hueco, que es el que dice "Ya aprendido" si ya la sabes.
-local function SetMark(button, itemID, merchantIndex)
+-- inside: la marca va dentro del botón, a la izquierda (filas de la casa de
+-- subastas moderna, que recortan lo que se sale de la lista).
+local function SetMark(button, itemID, merchantIndex, inside)
     if not button then return end
     local mark = button.RecipeFinderMark
     local recipe = ns.GetSetting("shopMarks") and ns.GetRecipeForItem(itemID)
@@ -30,8 +32,13 @@ local function SetMark(button, itemID, merchantIndex)
     if not mark then
         mark = button:CreateTexture(nil, "OVERLAY", nil, 7)
         mark:SetTexture(MARK_TEXTURE)
-        mark:SetSize(20, 20)
-        mark:SetPoint("TOPLEFT", -6, 6)
+        if inside then
+            mark:SetSize(16, 16)
+            mark:SetPoint("LEFT", 0, 0)
+        else
+            mark:SetSize(20, 20)
+            mark:SetPoint("TOPLEFT", -6, 6)
+        end
         button.RecipeFinderMark = mark
     end
     if chars[1].isPlayer then
@@ -98,7 +105,8 @@ events:RegisterEvent("MERCHANT_SHOW")
 events:RegisterEvent("ADDON_LOADED")
 
 ---------------------------------------------------------------------------
--- Casa de subastas (ventana clásica: Blizzard_AuctionUI, se carga al abrirla)
+-- Casa de subastas clásica (Blizzard_AuctionUI, se carga al abrirla). En
+-- Forever no se usa (tiene la moderna, más abajo); se deja para otros clientes.
 ---------------------------------------------------------------------------
 local function UpdateAuctions()
     local offset = BrowseScrollFrame and FauxScrollFrame_GetOffset(BrowseScrollFrame) or 0
@@ -116,6 +124,90 @@ local function HookAuctions()
 end
 HookAuctions() -- por si ya estaba cargada
 
+---------------------------------------------------------------------------
+-- Casa de subastas moderna (Blizzard_AuctionHouseUI, la que usa Forever):
+-- la lista de resultados de "Comprar" es un ScrollBox. Sus filas se reciclan
+-- al hacer scroll, así que actualizamos todas las visibles cada vez que la
+-- lista se rehace o cambia el tramo que se ve. Cada fila trae sus datos
+-- (GetElementData) con el objeto en itemKey.itemID.
+---------------------------------------------------------------------------
+-- Objeto de una fila. Los datos del resultado (con itemKey) van en
+-- row.rowData; el ScrollBox a veces sólo guarda el número de fila
+-- (GetElementData), así que eso es el último recurso.
+local function RowItemID(row)
+    local data = row.rowData
+    if type(data) ~= "table" and row.GetElementData then
+        local ok, d = pcall(row.GetElementData, row)
+        if ok and type(d) == "table" then data = d end
+    end
+    return type(data) == "table" and data.itemKey and data.itemKey.itemID or nil
+end
+
+local function GetBrowseList()
+    return AuctionHouseFrame and AuctionHouseFrame.BrowseResultsFrame
+        and AuctionHouseFrame.BrowseResultsFrame.ItemList
+end
+
+-- Recorre las filas visibles. pcall: si la lista aún no está montada (p. ej.
+-- TSM carga la casa de subastas al entrar, antes de abrirla), ForEachFrame
+-- da error; entonces no hay nada que marcar.
+local function ForEachRow(scrollBox, fn)
+    if not (scrollBox and scrollBox.ForEachFrame) then return end
+    pcall(scrollBox.ForEachFrame, scrollBox, fn)
+end
+
+local function UpdateModernAuctions()
+    local list = GetBrowseList()
+    ForEachRow(list and list.ScrollBox, function(row)
+        SetMark(row, RowItemID(row), nil, true)
+    end)
+end
+
+-- /rfinder auction: qué ve el addon en la lista de resultados.
+function ns.DebugAuctions()
+    local list = GetBrowseList()
+    if not list then ns.Print("Auction house: browse list not found (open the auction house first)") return end
+    local scrollBox = list.ScrollBox
+    ns.Print(("Auction house: ScrollBox %s, ForEachFrame %s, RefreshScrollFrame %s"):format(
+        tostring(scrollBox ~= nil), tostring(scrollBox and scrollBox.ForEachFrame ~= nil),
+        tostring(list.RefreshScrollFrame ~= nil)))
+    if not (scrollBox and scrollBox.ForEachFrame) then return end
+    local n = 0
+    ForEachRow(scrollBox, function(row)
+        n = n + 1
+        if n <= 5 then
+            local itemID = RowItemID(row)
+            local recipe = itemID and ns.GetRecipeForItem(itemID)
+            ns.Print(("  row %d: rowData %s, item %s, recipe %s, known %s"):format(n, type(row.rowData),
+                tostring(itemID), tostring(recipe ~= nil), tostring(recipe and ns.IsRecipeKnown(recipe))))
+        end
+    end)
+    ns.Print("  rows: " .. n)
+end
+
+local modernHooked = false
+local function HookModernAuctions()
+    if modernHooked then return end
+    local list = AuctionHouseFrame and AuctionHouseFrame.BrowseResultsFrame
+        and AuctionHouseFrame.BrowseResultsFrame.ItemList
+    if not list then return end
+    modernHooked = true
+    if list.RefreshScrollFrame then hooksecurefunc(list, "RefreshScrollFrame", UpdateModernAuctions) end
+    local scrollBox = list.ScrollBox
+    -- Cada vez que una fila se rellena con un resultado (también al hacer
+    -- scroll). Sin recorrer las filas que ya hay (último argumento false): al
+    -- cargarse la casa de subastas la lista aún no está montada.
+    if scrollBox and ScrollUtil and ScrollUtil.AddInitializedFrameCallback then
+        pcall(ScrollUtil.AddInitializedFrameCallback, scrollBox, function(_, row)
+            SetMark(row, RowItemID(row), nil, true)
+        end, events, false)
+    end
+    if scrollBox and scrollBox.RegisterCallback and ScrollBoxListMixin and ScrollBoxListMixin.Event then
+        scrollBox:RegisterCallback(ScrollBoxListMixin.Event.OnDataRangeChanged, UpdateModernAuctions, events)
+    end
+end
+HookModernAuctions() -- por si ya estaba cargada
+
 events:SetScript("OnEvent", function(_, event, name)
     if event == "MERCHANT_SHOW" then
         -- Un instante después: al abrir, algunos objetos aún no están en caché.
@@ -125,5 +217,7 @@ events:SetScript("OnEvent", function(_, event, name)
         end)
     elseif event == "ADDON_LOADED" and name == "Blizzard_AuctionUI" then
         HookAuctions()
+    elseif event == "ADDON_LOADED" and name == "Blizzard_AuctionHouseUI" then
+        HookModernAuctions()
     end
 end)

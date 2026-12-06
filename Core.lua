@@ -203,6 +203,43 @@ function ns.GetNpcIDFromGUID(guid)
     end
 end
 
+-- NPCs por nombre (en minúsculas) -> lista de IDs. Para cuando el juego
+-- oculta el GUID (Forever lo da como valor secreto dentro de las mazmorras):
+-- entonces reconocemos el mob por su nombre. Se rehace si cambia algún
+-- nombre (ver LearnNpcName).
+local npcNameIndex
+function ns.GetNpcIDsByName(name)
+    if not name or name == "" then return nil end
+    if not npcNameIndex then
+        npcNameIndex = {}
+        for id, npc in pairs(ns.Data.npcs) do
+            if npc.name then
+                local key = npc.name:lower()
+                npcNameIndex[key] = npcNameIndex[key] or {}
+                table.insert(npcNameIndex[key], id)
+            end
+        end
+    end
+    return npcNameIndex[name:lower()]
+end
+
+-- IDs de NPC de una unidad ("target", "mouseover", "nameplate3"...): el del
+-- GUID; si el juego lo oculta, los de los NPCs con ese nombre (puede haber
+-- varios con el mismo). Lista vacía si no se sabe.
+local NO_IDS = {}
+function ns.GetUnitNpcIDs(unit)
+    if not ns.Plain(unit) then return NO_IDS end
+    local ok, guid = pcall(UnitGUID, unit)
+    guid = ok and ns.Plain(guid)
+    if guid then
+        -- GUID visible: es un NPC (su ID) o no lo es (jugador, mascota...).
+        local npcID = ns.GetNpcIDFromGUID(guid)
+        return npcID and { npcID } or NO_IDS
+    end
+    local okName, name = pcall(UnitName, unit)
+    return ns.GetNpcIDsByName(okName and ns.Plain(name)) or NO_IDS
+end
+
 ---------------------------------------------------------------------------
 -- Profesiones del personaje
 ---------------------------------------------------------------------------
@@ -453,7 +490,7 @@ end
 function ns.GetCharsMissingRecipe(recipe)
     local result = {}
     if not (recipe and RecipeFinderDB and RecipeFinderDB.chars) then return result end
-    if ns.IsRecipeWanted(recipe) then
+    if ns.IsRecipeMissing(recipe) then
         result[1] = { name = UnitName("player"), rank = ns.playerProfessions[recipe.prof],
             class = charDB and charDB.class, isPlayer = true }
     end
@@ -508,6 +545,7 @@ ns.DEFAULT_SETTINGS = {
     otherFaction = false, -- mostrar vendedores y misiones de la otra facción
     showKnown = false,    -- incluir en la lista las recetas que ya conoces
     learnableOnly = false, -- sólo las recetas que tu nivel de profesión permite
+    hideBop = false,      -- en otras profesiones, ocultar las que se ligan al recogerlas
     groupBySlot = true,   -- agrupar la lista por pieza de equipo (o tipo de objeto)
     sortBy = "level",     -- columna por la que se ordena la lista: level, name, source
     sortAsc = true,       -- orden ascendente (false = descendente)
@@ -516,6 +554,7 @@ ns.DEFAULT_SETTINGS = {
     tooltipKnownBy = true, -- "Ya la conocen: ..." en el tooltip de las recetas
     shopMarks = true,     -- marca en las recetas del vendedor y la subasta
     merchantChat = true,  -- aviso en el chat al abrir un vendedor con recetas
+    dungeonChat = true,   -- aviso en el chat al entrar en una mazmorra con recetas
     minimap = true,       -- botón en el minimapa
     minimapAngle = 220,   -- posición del botón alrededor del minimapa (grados)
 }
@@ -540,6 +579,20 @@ function ns.GetWantedRecipesForNpc(npcID)
     for _, itemID in ipairs(npcID and ns.npcIndex[npcID] or {}) do
         if ns.IsRecipeWanted(ns.Data.recipes[itemID]) then
             result[#result + 1] = itemID
+        end
+    end
+    return result
+end
+
+-- Lo mismo para una lista de NPCs (ver ns.GetUnitNpcIDs), sin repetir recetas.
+function ns.GetWantedRecipesForNpcs(npcIDs)
+    local result, seen = {}, {}
+    for _, npcID in ipairs(npcIDs) do
+        for _, itemID in ipairs(ns.GetWantedRecipesForNpc(npcID)) do
+            if not seen[itemID] then
+                seen[itemID] = true
+                result[#result + 1] = itemID
+            end
         end
     end
     return result
@@ -587,8 +640,100 @@ function ns.GetAvailableSources(recipe)
 end
 
 -- ¿Le interesa esta receta al personaje? (tiene la profesión y no la conoce)
-function ns.IsRecipeWanted(recipe)
+-- La receta es de una profesión del personaje y aún no la conoce.
+function ns.IsRecipeMissing(recipe)
     return ns.playerProfessions[recipe.prof] ~= nil and not ns.IsRecipeKnown(recipe)
+end
+
+-- Recetas por las que avisar (tooltip de los mobs, placas de nombre): las
+-- que le faltan al personaje y las fijadas por el jugador, aunque sean de
+-- una profesión que no tiene (mientras no las conozca).
+function ns.IsRecipeWanted(recipe)
+    if not recipe then return false end
+    if ns.IsRecipeMissing(recipe) then return true end
+    return ns.pinnedRecipes[recipe] == true and not ns.IsRecipeKnown(recipe)
+end
+
+---------------------------------------------------------------------------
+-- Recetas fijadas: las elige el jugador desde la ventana (estrella del
+-- detalle o clic derecho en la lista), de cualquier profesión. Se guardan
+-- para toda la cuenta en RecipeFinderDB.pinned ([itemID] = true).
+-- ns.pinnedRecipes es lo mismo pero con la tabla de la receta como clave,
+-- para mirarlo rápido desde IsRecipeWanted.
+---------------------------------------------------------------------------
+ns.pinnedRecipes = {}
+local pinListeners = {}
+
+local function RebuildPinned()
+    wipe(ns.pinnedRecipes)
+    for itemID in pairs(RecipeFinderDB and RecipeFinderDB.pinned or {}) do
+        local recipe = ns.Data.recipes[itemID]
+        if recipe then ns.pinnedRecipes[recipe] = true end
+    end
+end
+
+-- Probabilidad de que un NPC suelte una receta (de sus fuentes "drop").
+-- Los drops mundiales no cuentan: nunca se marcan en los mobs, ni fijados.
+-- Devuelve chance, classic.
+function ns.GetNpcDropChance(itemID, npcID)
+    local recipe = ns.Data.recipes[itemID]
+    for _, s in ipairs(recipe and recipe.sources or {}) do
+        if s.type == "drop" and s.npc == npcID then return s.chance, s.classic end
+    end
+end
+
+function ns.IsRecipePinned(itemID)
+    return RecipeFinderDB and RecipeFinderDB.pinned and RecipeFinderDB.pinned[itemID] == true or false
+end
+
+function ns.GetPinnedCount()
+    local n = 0
+    for itemID in pairs(RecipeFinderDB and RecipeFinderDB.pinned or {}) do
+        if ns.Data.recipes[itemID] then n = n + 1 end
+    end
+    return n
+end
+
+function ns.SetRecipePinned(itemID, pinned)
+    if not (RecipeFinderDB and ns.Data.recipes[itemID]) then return end
+    RecipeFinderDB.pinned = RecipeFinderDB.pinned or {}
+    RecipeFinderDB.pinned[itemID] = pinned and true or nil
+    RebuildPinned()
+    for _, fn in ipairs(pinListeners) do fn() end
+end
+
+-- Confirmación antes de fijar una receta que se liga al recogerla (BoP) de
+-- una profesión que este personaje no tiene: si la consigue, no podrá
+-- aprenderla ni dársela a otro personaje.
+StaticPopupDialogs["RECIPEFINDER_PIN_BOP"] = {
+    text = L.PIN_BOP_CONFIRM,
+    button1 = YES,
+    button2 = NO,
+    OnAccept = function(_, itemID) ns.SetRecipePinned(itemID, true) end,
+    timeout = 0,
+    whileDead = true,
+    hideOnEscape = true,
+    preferredIndex = 3,
+}
+
+function ns.ToggleRecipePinned(itemID)
+    if ns.IsRecipePinned(itemID) then
+        ns.SetRecipePinned(itemID, false)
+        return
+    end
+    local recipe = ns.Data.recipes[itemID]
+    if recipe and recipe.bop and not ns.playerProfessions[recipe.prof] then
+        local color = ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[recipe.quality]
+        local name = (color and color.hex or "|cffffffff") .. ns.GetRecipeName(itemID) .. "|r"
+        StaticPopup_Show("RECIPEFINDER_PIN_BOP", name, ns.GetProfessionName(recipe.prof), itemID)
+        return
+    end
+    ns.SetRecipePinned(itemID, true)
+end
+
+-- Para que otros módulos (placas de nombre, ventana) se actualicen.
+function ns.OnPinsChanged(fn)
+    pinListeners[#pinListeners + 1] = fn
 end
 
 -- Los enlaces de recetas son del tipo "|Henchant:20034|h[...]|h": el número
@@ -704,6 +849,10 @@ function handlers.ADDON_LOADED(name)
         if RecipeFinderDB.settings[key] == nil then RecipeFinderDB.settings[key] = value end
     end
 
+    -- Recetas fijadas (de toda la cuenta).
+    RecipeFinderDB.pinned = RecipeFinderDB.pinned or {}
+    RebuildPinned()
+
     -- Nombres de NPC tal como los da el juego (ver LearnNpcName).
     RecipeFinderDB.npcNames = RecipeFinderDB.npcNames or {}
     for id, name in pairs(RecipeFinderDB.npcNames) do
@@ -777,6 +926,7 @@ local function LearnNpcName(unit)
     if not name or name == "" or name == UNKNOWNOBJECT or name == npc.name then return end
     npc.name = name
     RecipeFinderDB.npcNames[npcID] = name
+    npcNameIndex = nil -- se rehace con el nombre nuevo
 end
 function handlers.UPDATE_MOUSEOVER_UNIT() LearnNpcName("mouseover") end
 function handlers.PLAYER_TARGET_CHANGED() LearnNpcName("target") end
@@ -1058,6 +1208,93 @@ end
 handlers.TRAINER_SHOW = CacheTrainerWindow
 handlers.TRAINER_UPDATE = CacheTrainerWindow
 
+---------------------------------------------------------------------------
+-- Aviso al entrar en una mazmorra o banda: qué recetas que te interesan
+-- (las que te faltan y las fijadas) sueltan sus mobs, con quién y la
+-- probabilidad. Dentro de las instancias Forever oculta el GUID y el nombre
+-- de los mobs (valores secretos), así que no podemos marcarlos uno a uno en
+-- placas ni tooltips; esto al menos dice a quién buscar.
+-- Los NPCs de los datos llevan instance (el ID de instancia que da
+-- GetInstanceInfo) y dungeon (el nombre en inglés). A los que sólo tienen
+-- el nombre les ponemos el ID de otro NPC de la misma mazmorra.
+---------------------------------------------------------------------------
+local dungeonIDs -- nombre en inglés -> ID de instancia
+local function NpcInstance(npc)
+    if npc.instance then return npc.instance end
+    if not npc.dungeon then return nil end
+    if not dungeonIDs then
+        dungeonIDs = {}
+        for _, n in pairs(ns.Data.npcs) do
+            if n.dungeon and n.instance then dungeonIDs[n.dungeon] = n.instance end
+        end
+    end
+    return dungeonIDs[npc.dungeon]
+end
+
+local function ChanceText(chance, classic)
+    if not chance or chance <= 0 then return "" end
+    local text = chance >= 1 and ("%d%%"):format(chance + 0.5) or ("%.2f%%"):format(chance)
+    return " (" .. (classic and ("~" .. text) or text) .. ")"
+end
+
+local announcedInstance -- para no repetirlo al cambiar de zona dentro
+local function AnnounceInstance()
+    if not ns.GetSetting("dungeonChat") then return end
+    local instanceName, instanceType, _, _, _, _, _, instanceID = GetInstanceInfo()
+    if instanceType ~= "party" and instanceType ~= "raid" then
+        announcedInstance = nil
+        return
+    end
+    if not instanceID or instanceID == announcedInstance then return end
+    announcedInstance = instanceID
+
+    -- Receta -> mobs de esta instancia que la sueltan.
+    local byRecipe, order = {}, {}
+    for npcID in pairs(ns.npcIndex) do
+        local npc = ns.Data.npcs[npcID]
+        if npc and NpcInstance(npc) == instanceID then
+            for _, itemID in ipairs(ns.GetWantedRecipesForNpc(npcID)) do
+                if not byRecipe[itemID] then
+                    byRecipe[itemID] = {}
+                    order[#order + 1] = itemID
+                end
+                local chance, classic = ns.GetNpcDropChance(itemID, npcID)
+                table.insert(byRecipe[itemID], { name = npc.name, chance = chance or 0, classic = classic })
+            end
+        end
+    end
+    if #order == 0 then return end
+
+    table.sort(order, function(a, b)
+        local ra, rb = ns.Data.recipes[a], ns.Data.recipes[b]
+        if ra.prof ~= rb.prof then return ns.GetProfessionName(ra.prof) < ns.GetProfessionName(rb.prof) end
+        return ns.GetRecipeName(a) < ns.GetRecipeName(b)
+    end)
+    ns.Print(L.DUNGEON_HAS:format(instanceName or "", #order))
+    for _, itemID in ipairs(order) do
+        local recipe = ns.Data.recipes[itemID]
+        local mobs = byRecipe[itemID]
+        table.sort(mobs, function(a, b) return a.chance > b.chance end)
+        local names = {}
+        for i, m in ipairs(mobs) do names[i] = m.name .. ChanceText(m.chance, m.classic) end
+        -- (C_Item: este cliente no tiene GetItemInfo global)
+        local getInfo = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+        local link = getInfo and select(2, getInfo(itemID))
+        if not link then
+            local color = ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[recipe.quality]
+            link = (color and color.hex or "|cffffffff") .. "[" .. ns.GetRecipeName(itemID) .. "]|r"
+        end
+        local star = ns.IsRecipePinned(itemID) and ns.PIN_ICON_TEXT and (ns.PIN_ICON_TEXT .. " ") or ""
+        local icon = "|T" .. ns.GetProfessionIcon(recipe.prof) .. ":14:14|t "
+        DEFAULT_CHAT_FRAME:AddMessage("  " .. icon .. star .. link .. " - " .. table.concat(names, ", "))
+    end
+end
+
+-- Un poco después de entrar, para que el chat ya esté listo.
+function handlers.PLAYER_ENTERING_WORLD()
+    C_Timer.After(3, AnnounceInstance)
+end
+
 for event in pairs(handlers) do
     -- pcall: si un evento no existe en esta versión del juego, lo ignoramos.
     pcall(frame.RegisterEvent, frame, event)
@@ -1105,17 +1342,33 @@ local function CmdDebug()
 end
 
 local function CmdTarget()
-    local npcID = ns.GetNpcIDFromGUID(UnitGUID("target"))
-    if not npcID then
+    -- Diagnóstico: si el juego da el GUID del objetivo como valor secreto
+    -- (en algunas zonas Forever lo oculta), no podemos saber qué mob es.
+    if UnitExists("target") then
+        local guid, name = UnitGUID("target"), UnitName("target")
+        local secret = issecretvalue or function() return false end
+        ns.Print("GUID: " .. (secret(guid) and "secret value (the game hides it here)" or tostring(guid)))
+        ns.Print("Name: " .. (secret(name) and "secret value" or tostring(name)))
+    end
+    local ids = ns.GetUnitNpcIDs("target")
+    if #ids == 0 then
         ns.Print(L.TARGET_FIRST)
         return
     end
+    if #ids > 1 then ns.Print("Several NPCs with this name: " .. table.concat(ids, ", ")) end
+    local npcID = ids[1]
     local list = ns.npcIndex[npcID]
     ns.Print(L.NPC_RECIPES:format(npcID, list and #list or 0))
     for _, itemID in ipairs(list or {}) do
         local recipe = ns.Data.recipes[itemID]
-        print("  " .. ns.GetRecipeName(itemID), ns.IsRecipeKnown(recipe) and L.KNOWN_TAG or "")
+        local tags = {}
+        if ns.IsRecipeKnown(recipe) then tags[#tags + 1] = L.KNOWN_TAG end
+        if ns.IsRecipePinned(itemID) then tags[#tags + 1] = "[pinned]" end
+        if ns.IsRecipeWanted(recipe) then tags[#tags + 1] = "[wanted]" end
+        print("  " .. ns.GetRecipeName(itemID), table.concat(tags, " "))
     end
+    -- La placa del objetivo: si se puede leer y si al actualizarla da error.
+    if ns.DebugNameplate then ns.Print("Nameplate: " .. ns.DebugNameplate("target")) end
 end
 
 -- /rfinder frame [NombreDeVentana]: describe un elemento de la interfaz del
@@ -1237,6 +1490,10 @@ SlashCmdList.RECIPEFINDER = function(msg)
         ns.OpenOptions()
     elseif msg == "welcome" or msg == "bienvenida" then
         ns.ShowWelcome()
+    elseif msg == "news" or msg == "novedades" then
+        ns.ShowNews()
+    elseif msg == "auction" then
+        if ns.DebugAuctions then ns.DebugAuctions() end
     elseif msg == "plates" then
         local value = not ns.GetSetting("nameplates")
         ns.SetSetting("nameplates", value)

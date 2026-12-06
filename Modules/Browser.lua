@@ -42,6 +42,7 @@ local state = {
     list = {},          -- itemIDs que pasan los filtros, ya ordenados
     rows = {},          -- lo que enseña la lista: itemIDs y, si se agrupa, cabeceras
     collapsedGroups = {}, -- grupos plegados ("profesión:grupo" = true)
+    pinnedView = false, -- viendo las recetas fijadas (de todas las profesiones)
 }
 
 -- Personaje cuya lista se está viendo (state.char, clave "Nombre-Reino"):
@@ -99,6 +100,30 @@ local MAX_ROW_ICONS = #CATEGORY_ORDER
 local BOP_ICON = "Interface\\Icons\\INV_Misc_Bone_HumanSkull_01"
 -- Marca verde de "ya aprendida" (la de las comprobaciones de banda).
 local READY_CHECK_ICON = "|TInterface\\RaidFrame\\ReadyCheck-Ready:14:14|t"
+
+-- Estrella de las recetas fijadas: la de favoritos de la casa de subastas
+-- si el cliente la tiene; si no, la estrella de las marcas de banda.
+local PIN_ATLAS = HasAtlas("auctionhouse-icon-favorite") and "auctionhouse-icon-favorite"
+local PIN_ATLAS_OFF = HasAtlas("auctionhouse-icon-favorite-off") and "auctionhouse-icon-favorite-off"
+local PIN_TEXTURE = "Interface\\TargetingFrame\\UI-RaidTargetingIcon_1"
+-- Pone la estrella en una textura: encendida (fijada) o apagada.
+local function SetPinTexture(tex, on)
+    if on and PIN_ATLAS then
+        tex:SetAtlas(PIN_ATLAS)
+        tex:SetDesaturated(false)
+        tex:SetAlpha(1)
+    elseif not on and PIN_ATLAS_OFF then
+        tex:SetAtlas(PIN_ATLAS_OFF)
+        tex:SetDesaturated(false)
+        tex:SetAlpha(1)
+    else
+        tex:SetTexture(PIN_TEXTURE)
+        tex:SetDesaturated(not on)
+        tex:SetAlpha(on and 1 or 0.5)
+    end
+end
+-- Para el tooltip de los mobs: la estrella como texto (|T...|t o |A...|a).
+ns.PIN_ICON_TEXT = PIN_ATLAS and ("|A:" .. PIN_ATLAS .. ":12:12|a") or ("|T" .. PIN_TEXTURE .. ":12:12|t")
 
 -- Tipo de fuente (drop, world, quest...) -> categoría.
 local SOURCE_CATEGORY = {
@@ -195,13 +220,21 @@ end
 -- (si no está plegado). Dentro de cada grupo se respeta el orden elegido.
 local function BuildRows()
     wipe(state.rows)
-    if not ns.GetSetting("groupBySlot") then
+    -- Recetas fijadas: siempre agrupadas por profesión.
+    local byProf = state.pinnedView
+    if not byProf and not ns.GetSetting("groupBySlot") then
         for i, itemID in ipairs(state.list) do state.rows[i] = itemID end
         return
     end
     local groups, order = {}, {}
     for _, itemID in ipairs(state.list) do
-        local info = GetRecipeGroup(itemID)
+        local info
+        if byProf then
+            local prof = ns.Data.recipes[itemID].prof
+            info = { key = "prof:" .. prof, label = ns.GetProfessionName(prof), order = 0 }
+        else
+            info = GetRecipeGroup(itemID)
+        end
         local g = groups[info.key]
         if not g then
             g = { key = info.key, label = info.label, order = info.order, items = {} }
@@ -215,7 +248,7 @@ local function BuildRows()
         return a.label < b.label
     end)
     for _, g in ipairs(order) do
-        local collapseKey = (state.prof or "") .. ":" .. g.key
+        local collapseKey = (byProf and "pinned" or (state.prof or "")) .. ":" .. g.key
         local collapsed = state.collapsedGroups[collapseKey] or false
         state.rows[#state.rows + 1] = {
             header = collapseKey, label = g.label, count = #g.items, collapsed = collapsed,
@@ -233,12 +266,22 @@ local function RebuildList()
     wipe(state.list)
     -- "Puedo aprenderla ya": sólo las que tu nivel permite. No se aplica al
     -- ver una profesión que no tienes (no saldría ninguna).
+    -- Tampoco en las recetas fijadas (son de varias profesiones).
     local rank = ViewProfs()[state.prof] or 0
-    local learnableOnly = ns.GetSetting("learnableOnly") and not state.other
+    local learnableOnly = ns.GetSetting("learnableOnly") and not state.other and not state.pinnedView
     for itemID, recipe in pairs(ns.Data.recipes) do
-        if recipe.prof == state.prof
+        local inView
+        if state.pinnedView then
+            inView = ns.IsRecipePinned(itemID)
+        else
+            inView = recipe.prof == state.prof
+        end
+        if inView
             and (ns.GetSetting("showKnown") or not ViewKnown(recipe))
             and (not learnableOnly or ns.GetRecipeSkill(recipe) <= rank)
+            -- "Ocultar BoP": sólo viendo una profesión que no tienes (esas
+            -- recetas, si te tocan, no las podrías aprender ni pasar a otro).
+            and not (state.other and not state.pinnedView and recipe.bop and ns.GetSetting("hideBop"))
             and PassesFilters(recipe)
             and (state.search == "" or ns.SearchText(ns.GetRecipeName(itemID)):find(state.search, 1, true))
         then
@@ -682,12 +725,15 @@ function UpdateDetail(keepScroll)
     local blocks
     if not itemID or not ns.Data.recipes[itemID] then
         d.icon:Hide()
+        d.pinButton:Hide()
         d.title:SetText("")
         blocks = { { text = ColorText("999999", L.SELECT_RECIPE) } }
     else
         local recipe = ns.Data.recipes[itemID]
         d.icon:SetTexture(ns.GetRecipeIcon(itemID))
         d.icon:Show()
+        SetPinTexture(d.pinButton.tex, ns.IsRecipePinned(itemID))
+        d.pinButton:Show()
         local color = ITEM_QUALITY_COLORS[recipe.quality]
         d.title:SetText((color and color.hex or "") .. ns.GetRecipeName(itemID) .. "|r")
         blocks = BuildDetailBlocks(itemID)
@@ -797,6 +843,9 @@ local function UpdateList()
             local known = ViewKnown(recipe)
             row.icon:SetDesaturated(known)
             local skill = ns.GetRecipeSkill(recipe)
+            row.pinMark:SetShown(ns.IsRecipePinned(itemID))
+            -- En las fijadas, el nivel del personaje en la profesión de cada receta.
+            if state.pinnedView then rank = ViewProfs()[recipe.prof] or 0 end
             if known then
                 -- Ya aprendida: nombre en gris y una marca verde en vez del nivel.
                 row.name:SetText("|cff808080" .. ns.GetRecipeShortName(itemID) .. "|r")
@@ -847,6 +896,8 @@ local function UpdateList()
     else
         frame.count:SetText(L.COUNT:format(#state.list))
     end
+    -- Sin recetas fijadas: cómo se fijan.
+    frame.pinnedEmpty:SetShown(state.pinnedView and #state.list == 0)
 end
 
 local function Refresh()
@@ -860,6 +911,14 @@ end
 function ns.RefreshBrowser()
     if frame and frame:IsShown() then Refresh() end
 end
+
+-- Al fijar o quitar una receta: el número del botón "Fijadas", la estrella
+-- del detalle y, si se ven las fijadas, la lista.
+ns.OnPinsChanged(function()
+    if not frame then return end
+    if frame.UpdatePinnedButton then frame.UpdatePinnedButton() end
+    if frame:IsShown() then Refresh() end
+end)
 
 ---------------------------------------------------------------------------
 -- Botones de profesión (uno por profesión del personaje)
@@ -911,6 +970,7 @@ local function UpdateProfessionButtons()
             b:SetScript("OnClick", function(self)
                 state.prof = self.key
                 state.other = false
+                state.pinnedView = false
                 state.selected = nil
                 frame.SelectTab("recipes") -- por si estabas en opciones
                 UpdateProfessionButtons()
@@ -927,7 +987,7 @@ local function UpdateProfessionButtons()
         b.key = key
         b.iconTex:SetTexture(ns.GetProfessionIcon(key))
         -- La activa queda iluminada (ninguna si estás en opciones).
-        b:SetChecked(not state.other and key == state.prof and not frame.optionsPage:IsShown())
+        b:SetChecked(not state.other and not state.pinnedView and key == state.prof and not frame.optionsPage:IsShown())
         b:Show()
     end
     for i = #profs + 1, #frame.profButtons do frame.profButtons[i]:Hide() end
@@ -941,7 +1001,7 @@ local function UpdateProfessionButtons()
     end
     other:SetShown(anyOther)
     other.iconTex:SetTexture(state.other and ns.GetProfessionIcon(state.prof) or OTHER_ICON)
-    other:SetChecked(state.other and not frame.optionsPage:IsShown())
+    other:SetChecked(state.other and not state.pinnedView and not frame.optionsPage:IsShown())
 
     -- Título arriba a la izquierda: profesión activa y tu nivel. Con el
     -- estilo de Forever, el icono va en el retrato y el nivel en la barra.
@@ -969,7 +1029,21 @@ local function UpdateProfessionButtons()
         frame.profTitle:SetText("")
     end
 
-    frame.empty:SetShown(#profs == 0 and not state.other)
+    -- Viendo las fijadas: el título lo dice y la barra de nivel queda vacía.
+    if state.pinnedView then
+        if frame.rankBar then
+            frame.rankBar:SetValue(0)
+            frame.rankBar:GetParent():Show()
+            frame.profTitle:SetText(L.PINNED_TITLE)
+        else
+            frame.profTitle:SetText(ns.PIN_ICON_TEXT .. " " .. L.PINNED_TITLE)
+        end
+    end
+    if frame.UpdatePinnedButton then frame.UpdatePinnedButton() end
+
+    frame.empty:SetShown(#profs == 0 and not state.other and not state.pinnedView)
+    -- "Ocultar BoP" sólo en la pestaña de otras profesiones.
+    if frame.ShowBopCheck then frame.ShowBopCheck(state.other and not state.pinnedView) end
 end
 
 ---------------------------------------------------------------------------
@@ -983,6 +1057,12 @@ local function CreateRow(parent, index)
     row.icon = row:CreateTexture(nil, "ARTWORK")
     row.icon:SetSize(ROW_HEIGHT - 2, ROW_HEIGHT - 2)
     row.icon:SetPoint("LEFT", 2, 0)
+    -- Estrella pequeña en la esquina del icono si la receta está fijada.
+    row.pinMark = row:CreateTexture(nil, "OVERLAY")
+    row.pinMark:SetSize(11, 11)
+    row.pinMark:SetPoint("TOPLEFT", row.icon, "TOPLEFT", -3, 3)
+    SetPinTexture(row.pinMark, true)
+    row.pinMark:Hide()
 
     row.name = row:CreateFontString(nil, "ARTWORK", "GameFontHighlightLeft")
     row.name:SetPoint("LEFT", row.icon, "RIGHT", 6, 0)
@@ -1010,9 +1090,9 @@ local function CreateRow(parent, index)
             tip:Show()
         end)
         icon:SetScript("OnLeave", function() tip:Hide() end)
-        -- Clic en el icono = clic en la fila (seleccionar receta).
+        -- Clic en el icono = clic en la fila (seleccionar receta; derecho: fijarla).
         icon:SetScript("OnMouseUp", function(_, button)
-            if button == "LeftButton" then row:Click() end
+            if button == "LeftButton" or button == "RightButton" then row:Click(button) end
         end)
         row.catIcons[i] = icon
     end
@@ -1092,16 +1172,23 @@ local function CreateRow(parent, index)
         self.skill:SetShown(not isHeader)
         if isHeader then
             self.selected:Hide()
+            self.pinMark:Hide()
             for _, icon in ipairs(self.catIcons) do icon:Hide() end
         end
     end
 
-    row:SetScript("OnClick", function(self)
+    row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    row:SetScript("OnClick", function(self, button)
         -- Cabecera: plegar o desplegar el grupo.
         if self.groupKey then
             state.collapsedGroups[self.groupKey] = not state.collapsedGroups[self.groupKey] or nil
             BuildRows()
             UpdateList()
+            return
+        end
+        -- Clic derecho: fijar o quitar la receta.
+        if button == "RightButton" then
+            if self.itemID then ns.ToggleRecipePinned(self.itemID) end
             return
         end
         -- Mayúsculas + clic: enlazar la receta en el chat.
@@ -1372,7 +1459,7 @@ local function CreateBrowser()
     -- para borrar); sus propios scripts se mantienen, el nuestro se añade.
     local searchBoxTemplate = MODERN and HasTemplate("SearchBoxTemplate")
     local search = CreateFrame("EditBox", nil, page, searchBoxTemplate and "SearchBoxTemplate" or "InputBoxTemplate")
-    search:SetSize(200, 20)
+    search:SetSize(150, 20) -- estrecho: en la misma fila van Filtros y Fijadas
     search:SetPoint("TOPLEFT", 22, -64)
     search:SetAutoFocus(false)
     search:HookScript("OnTextChanged", function(self)
@@ -1397,8 +1484,8 @@ local function CreateBrowser()
     -- Desplegable de filtros: un botón "Filtros (4/4)" que abre un pequeño
     -- panel con una casilla (y su icono) por categoría.
     local filterButton = CreateFrame("Button", nil, page, "UIPanelButtonTemplate")
-    filterButton:SetSize(110, 22)
-    filterButton:SetPoint("LEFT", search, "RIGHT", 16, 0)
+    filterButton:SetSize(100, 22)
+    filterButton:SetPoint("LEFT", search, "RIGHT", 12, 0)
 
     local menu = CreateFrame("Frame", nil, filterButton, "BackdropTemplate")
     menu:SetPoint("TOPLEFT", filterButton, "BOTTOMLEFT", 0, -2)
@@ -1454,11 +1541,12 @@ local function CreateBrowser()
         label:SetText(CATEGORIES[cat].label)
     end
 
-    -- Casilla "Mostrar ya aprendidas", a la vista encima del botón de filtros
-    -- (se guarda en las opciones).
+    -- Casilla "Mostrar ya aprendidas", encima de los botones, justo a la
+    -- derecha de la barra de nivel (que acaba en x = 226): a 234 px del borde
+    -- izquierdo de la página (se guarda en las opciones).
     local knownCb = CreateFrame("CheckButton", nil, page, "UICheckButtonTemplate")
     knownCb:SetSize(26, 26)
-    knownCb:SetPoint("BOTTOMLEFT", filterButton, "TOPLEFT", -4, 2)
+    knownCb:SetPoint("BOTTOMLEFT", search, "TOPLEFT", 212, 3)
     knownCb:SetChecked(ns.GetSetting("showKnown"))
     knownCb:SetScript("OnClick", function(self)
         ns.SetSetting("showKnown", self:GetChecked() and true or false)
@@ -1498,6 +1586,39 @@ local function CreateBrowser()
     f.groupCb = groupCb
 
     filterButton:SetScript("OnClick", function() menu:SetShown(not menu:IsShown()) end)
+
+    -- Botón "Fijadas (n)", a la derecha de los filtros: cambia la lista a
+    -- las recetas fijadas de todas las profesiones (y vuelve al pulsarlo otra
+    -- vez o al elegir una profesión). Encendido mientras se ven las fijadas.
+    local pinnedButton = CreateFrame("Button", nil, page, "UIPanelButtonTemplate")
+    -- (acaba antes del icono del detalle, que empieza en RIGHT_X)
+    pinnedButton:SetSize(100, 22)
+    pinnedButton:SetPoint("LEFT", filterButton, "RIGHT", 6, 0)
+    pinnedButton.star = pinnedButton:CreateTexture(nil, "OVERLAY")
+    pinnedButton.star:SetSize(14, 14)
+    pinnedButton.star:SetPoint("LEFT", 8, 0)
+    SetPinTexture(pinnedButton.star, true)
+    local function UpdatePinnedButton()
+        pinnedButton:SetText("    " .. L.PINNED_BUTTON:format(ns.GetPinnedCount()))
+        if state.pinnedView then pinnedButton:LockHighlight() else pinnedButton:UnlockHighlight() end
+    end
+    f.UpdatePinnedButton = UpdatePinnedButton
+    pinnedButton:SetScript("OnClick", function()
+        state.pinnedView = not state.pinnedView
+        state.selected = nil
+        menu:Hide()
+        f.SelectTab("recipes") -- (SelectTab se define más abajo)
+        UpdateProfessionButtons()
+        Refresh()
+    end)
+    pinnedButton:SetScript("OnEnter", function(self)
+        tip:SetOwner(self, "ANCHOR_TOP")
+        tip:SetText(L.PINNED_TITLE)
+        tip:AddLine(L.PINNED_BUTTON_DESC, 1, 1, 1, true)
+        tip:Show()
+    end)
+    pinnedButton:SetScript("OnLeave", function() tip:Hide() end)
+    UpdatePinnedButton()
     page:HookScript("OnHide", function() menu:Hide() end)
     UpdateFilterButton()
 
@@ -1508,9 +1629,9 @@ local function CreateBrowser()
         f.optionsPage:SetShown(name == "options")
         if f.gear then f.gear:SetChecked(name == "options") end
         for _, b in ipairs(f.profButtons) do
-            b:SetChecked(name == "recipes" and not state.other and b.key == state.prof)
+            b:SetChecked(name == "recipes" and not state.other and not state.pinnedView and b.key == state.prof)
         end
-        if f.otherTab then f.otherTab:SetChecked(name == "recipes" and state.other) end
+        if f.otherTab then f.otherTab:SetChecked(name == "recipes" and state.other and not state.pinnedView) end
     end
     f.SelectTab = SelectTab
     SelectTab("recipes")
@@ -1591,6 +1712,33 @@ local function CreateBrowser()
         tip:Show()
     end)
     learnCb:SetScript("OnLeave", function() tip:Hide() end)
+
+    -- Casilla "Ocultar BoP", a la izquierda de la anterior. Sólo se ve en la
+    -- pestaña de otras profesiones (ver UpdateProfessionButtons).
+    local bopText = page:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    bopText:SetPoint("RIGHT", learnCb, "LEFT", -12, 0)
+    bopText:SetText(L.HIDE_BOP)
+    local bopCb = CreateFrame("CheckButton", nil, page, "UICheckButtonTemplate")
+    bopCb:SetSize(24, 24)
+    bopCb:SetPoint("RIGHT", bopText, "LEFT", -2, 0)
+    bopCb:SetChecked(ns.GetSetting("hideBop"))
+    bopCb:SetHitRectInsets(0, -(bopText:GetStringWidth() + 2), 0, 0)
+    bopCb:SetScript("OnClick", function(self)
+        ns.SetSetting("hideBop", self:GetChecked() and true or false)
+        Refresh()
+    end)
+    bopCb:SetScript("OnEnter", function(self)
+        tip:SetOwner(self, "ANCHOR_TOP")
+        tip:SetText(L.HIDE_BOP)
+        tip:AddLine(L.HIDE_BOP_DESC, 1, 1, 1, true)
+        tip:Show()
+    end)
+    bopCb:SetScript("OnLeave", function() tip:Hide() end)
+    function f.ShowBopCheck(show)
+        bopCb:SetShown(show)
+        bopText:SetShown(show)
+    end
+    f.ShowBopCheck(false)
     local detailPanel = CreatePanel(RIGHT_X)
 
     -- Crédito de los datos (lo exige ForeverDB): debajo del detalle, a la
@@ -1687,6 +1835,13 @@ local function CreateBrowser()
     end)
     f.scroll = scroll
     page.scroll = scroll
+    -- Mensaje en la lista vacía de recetas fijadas: cómo se fija una.
+    f.pinnedEmpty = page:CreateFontString(nil, "OVERLAY", "GameFontDisable")
+    f.pinnedEmpty:SetPoint("TOPLEFT", scroll, "TOPLEFT", 16, -40)
+    f.pinnedEmpty:SetPoint("TOPRIGHT", scroll, "TOPRIGHT", -16, -40)
+    f.pinnedEmpty:SetJustifyH("CENTER")
+    f.pinnedEmpty:SetText(L.PINNED_EMPTY)
+    f.pinnedEmpty:Hide()
     f.rows = {}
     for i = 1, NUM_ROWS do f.rows[i] = CreateRow(page, i) end
 
@@ -1697,7 +1852,7 @@ local function CreateBrowser()
     d.icon:SetPoint("BOTTOMLEFT", detailPanel, "TOPLEFT", 2, 6)
     d.title = page:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
     d.title:SetPoint("LEFT", d.icon, "RIGHT", 8, 0)
-    d.title:SetPoint("RIGHT", page, "RIGHT", -20, 0)
+    d.title:SetPoint("RIGHT", page, "RIGHT", -44, 0) -- deja sitio a la estrella
     d.title:SetJustifyH("LEFT")
 
     -- Zona invisible sobre el icono y el nombre: al pasar el ratón muestra
@@ -1735,6 +1890,31 @@ local function CreateBrowser()
         end
         if link then ChatEdit_InsertLink(link) end
     end)
+
+    -- Estrella para fijar la receta (a la derecha del nombre). Las fijadas
+    -- salen en el botón "Fijadas" y avisan en tooltips y placas de nombre
+    -- aunque sean de una profesión que el personaje no tiene.
+    local pinButton = CreateFrame("Button", nil, page)
+    pinButton:SetSize(22, 22)
+    -- A la altura del centro del icono (que está 6 px encima del panel y mide 36).
+    pinButton:SetPoint("BOTTOMRIGHT", detailPanel, "TOPRIGHT", -2, 13)
+    pinButton:SetFrameLevel(hover:GetFrameLevel() + 2) -- por encima de la zona del nombre
+    pinButton.tex = pinButton:CreateTexture(nil, "ARTWORK")
+    pinButton.tex:SetAllPoints()
+    pinButton:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
+    pinButton:SetScript("OnClick", function()
+        if state.selected then ns.ToggleRecipePinned(state.selected) end
+    end)
+    pinButton:SetScript("OnEnter", function(self)
+        local pinned = state.selected and ns.IsRecipePinned(state.selected)
+        tip:SetOwner(self, "ANCHOR_TOP")
+        tip:SetText(pinned and L.UNPIN_RECIPE or L.PIN_RECIPE)
+        tip:AddLine(L.PIN_RECIPE_DESC, 1, 1, 1, true)
+        tip:Show()
+    end)
+    pinButton:SetScript("OnLeave", function() tip:Hide() end)
+    pinButton:Hide()
+    d.pinButton = pinButton
 
     d.scroll = CreateFrame("ScrollFrame", "RecipeFinderDetailScroll", page, "UIPanelScrollFrameTemplate")
     d.scroll:SetPoint("TOPLEFT", detailPanel, "TOPLEFT", 8, -8)
@@ -1833,6 +2013,7 @@ local function CreateBrowser()
                 e:SetScript("OnClick", function(self)
                     state.prof = self.key
                     state.other = true
+                    state.pinnedView = false
                     state.selected = nil
                     otherMenu:Hide()
                     SelectTab("recipes")
