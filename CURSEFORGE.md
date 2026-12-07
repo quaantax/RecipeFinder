@@ -71,6 +71,9 @@ Say what happened and, if a Lua error shows up, paste it (turn errors on with `/
 ### License
 GPL v3. Source code: https://github.com/quaantax/RecipeFinder
 
+## Changelog for 0.3.2
+- Fix: in 0.3.1 the interface showed its Spanish texts on every client, whatever its language. English (and any other non-Spanish) clients are back in English. Players on those clients see the "What's new" window once more, now in their language.
+
 ## Changelog for 0.3.1
 - **Trainers guide**: new **Trainers** button at the top right of the window. A ranks line (Apprentice 1-75, Journeyman 75-150, Expert 150-225, Artisan 225-300) with your skill; click a rank to see what it needs, what you are missing, the nearest trainer and all its trainers of your faction on the map. Gathering professions included. `/rfinder trainers` opens it.
 - Cooking, Fishing and First Aid: the book or quest of each rank, with a guide to Nat Pagle's quest and where to catch its four fish.
@@ -79,9 +82,9 @@ GPL v3. Source code: https://github.com/quaantax/RecipeFinder
 - Trainer ranks come from a hand-made list checked against WoW Forever and Classic trainer guides.
 
 ## Upload checklist
-- File: `dist/RecipeFinder-0.3.1.zip` (made with `node tools/package.js`).
-- Display name: `RecipeFinder 0.3.1`. Release type: Release.
+- File: `dist/RecipeFinder-0.3.2.zip` (made with `node tools/package.js`).
+- Display name: `RecipeFinder 0.3.2`. Release type: Release.
 - Game version: pick the one that matches WoW Forever (Interface 16001) if CurseForge lists it.
-- Changelog: comes from `CHANGELOG.md` when the webhook packages the tag; for a manual upload, paste the "Changelog for 0.3.1" block above.
+- Changelog: comes from `CHANGELOG.md` when the webhook packages the tag; for a manual upload, paste the "Changelog for 0.3.2" block above.
 - License: GNU General Public License v3 (GPLv3).
 - Source: https://github.com/quaantax/RecipeFinder ; Issues: https://github.com/quaantax/RecipeFinder/issues

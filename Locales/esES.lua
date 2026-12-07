@@ -3,6 +3,7 @@ local ADDON_NAME, ns = ...
 -- Textos en español: sustituyen a los de enUS.lua (la base) si el cliente
 -- está en español. Lo que falte aquí sale en inglés.
 local locale = GetLocale()
+if locale ~= "esES" and locale ~= "esMX" then return end
 
 local texts = {
     -- Tooltips

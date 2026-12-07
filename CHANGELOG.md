@@ -2,6 +2,9 @@
 
 Newest version first. When a tag is pushed, CurseForge packages the release and uses this file as the file's changelog (`manual-changelog` in `.pkgmeta`), so add the new version's section before tagging.
 
+### 0.3.2 (2026-12-07)
+- Fix: in 0.3.1 the interface showed its Spanish texts on every client, whatever its language. English (and any other non-Spanish) clients are back in English. Players on those clients see the "What's new" window once more, now in their language.
+
 ### 0.3.1 (2026-12-07)
 - **Trainers guide**: new **Trainers** button at the top right of the window. It opens a screen of its own with a **ranks line** at the top (Apprentice 1-75, Journeyman 75-150, Expert 150-225, Artisan 225-300, with your skill on a bar and the state of each rank); click a rank to see what it needs, what's missing, the nearest trainer and all its trainers of your faction with their location on the map. It opens on your next rank. The button, the profession icon and the rank tab glow when you can learn a new rank. A row of icons switches profession, gathering ones included. `/rfinder trainers` opens it.
 - **New rank alert**: when a profession (gathering ones included) reaches the skill and level for its next rank, a message on screen and in chat says so and which trainers teach it (new option, on by default).
