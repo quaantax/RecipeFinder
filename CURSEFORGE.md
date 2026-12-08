@@ -22,6 +22,7 @@ Shows the profession recipes you are missing in WoW Forever and where to get the
   - **vendors with the price** (money, or the currency or items they ask for) and the **reputation** required;
   - quests and who gives them; trainers and their cost.
 - **Click a location** to open the map and set a waypoint (TomTom supported).
+- **This zone**: one click lists the recipes from all your professions that you can get where you are, and the list follows you as you move.
 
 ### Pinned recipes
 - Pin any recipe with the **★** next to its name, or **right-click** it in the list, from **any profession**, even one this character doesn't have.
@@ -72,6 +73,14 @@ Say what happened and, if a Lua error shows up, paste it (turn errors on with `/
 ### License
 GPL v3. Source code: https://github.com/quaantax/RecipeFinder
 
+## Changelog for 0.4.1
+- **Recipes in this zone**: new **This zone** button, left of Trainers. It lists the recipes from all your professions that you can get where you are (mobs that drop them, vendors, trainers, chests and quest givers in your zone or city; inside a dungeon or raid, the ones from that instance), grouped by profession. The list follows you as you change zones. A **Show all professions** checkbox under the list adds professions you don't have.
+- Grouped by slot, enchanting recipes no longer repeat the slot in their name ("Crusader" under "Weapon").
+- Bigger source icons in the recipe list.
+- Nameplates: the profession icon no longer covers Questie's quest item icon; it goes to its left.
+- Options: the nameplate option shows a sample nameplate with the icon.
+- The "What's new" window shows these notes once.
+
 ## Changelog for 0.3.3
 - **Recipe list updated**: the recipe data has been rebuilt.
 - Data: recipes from raids that aren't in WoW Forever yet (Molten Core, Blackwing Lair, Zul'Gurub, Ahn'Qiraj, Naxxramas) no longer show. 21 recipes that only dropped there are gone, and those raids' bosses are no longer listed as sources of other recipes. Onyxia's Lair stays.
@@ -87,9 +96,9 @@ GPL v3. Source code: https://github.com/quaantax/RecipeFinder
 - Trainer ranks come from a hand-made list checked against WoW Forever and Classic trainer guides.
 
 ## Upload checklist
-- File: `dist/RecipeFinder-0.3.3.zip` (made with `node tools/package.js`).
-- Display name: `RecipeFinder 0.3.3`. Release type: Release.
+- File: `dist/RecipeFinder-0.4.1.zip` (made with `node tools/package.js`).
+- Display name: `RecipeFinder 0.4.1`. Release type: Release.
 - Game version: pick the one that matches WoW Forever (Interface 16001) if CurseForge lists it.
-- Changelog: comes from `CHANGELOG.md` when the webhook packages the tag; for a manual upload, paste the "Changelog for 0.3.3" block above.
+- Changelog: comes from `CHANGELOG.md` when the webhook packages the tag; for a manual upload, paste the "Changelog for 0.4.1" block above.
 - License: GNU General Public License v3 (GPLv3).
 - Source: https://github.com/quaantax/RecipeFinder ; Issues: https://github.com/quaantax/RecipeFinder/issues

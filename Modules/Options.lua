@@ -23,13 +23,45 @@ local GROUPS = {
         { key = "shopMarks", label = L.OPT_SHOP_MARKS, desc = L.OPT_SHOP_MARKS_DESC },
         { key = "merchantChat", label = L.OPT_MERCHANT_CHAT, desc = L.OPT_MERCHANT_CHAT_DESC },
         { key = "dungeonChat", label = L.OPT_DUNGEON_CHAT, desc = L.OPT_DUNGEON_CHAT_DESC },
-        { key = "nameplates", label = L.OPT_NAMEPLATES, desc = L.OPT_NAMEPLATES_DESC },
+        { key = "nameplates", label = L.OPT_NAMEPLATES, desc = L.OPT_NAMEPLATES_DESC, preview = "nameplate" },
     } },
     { key = "about", title = L.OPT_GROUP_ABOUT },
 }
 local DEFAULT_OPEN = { general = true } -- grupos abiertos la primera vez
 
 local CHECK_ROW = 44 -- casilla (26) + descripción debajo
+
+-- Ejemplos que van debajo de algunas opciones (opt.preview): función que los
+-- crea dentro de "parent" y su alto.
+local PREVIEW_HEIGHT = { nameplate = 34 }
+local PREVIEWS = {}
+
+-- Una placa de enemigo de ejemplo con el icono de profesión a la izquierda
+-- de la barra, como en el juego (ver Modules/Nameplates.lua).
+function PREVIEWS.nameplate(parent)
+    local f = CreateFrame("Frame", nil, parent)
+    f:SetSize(170, PREVIEW_HEIGHT.nameplate)
+    local bar = CreateFrame("StatusBar", nil, f)
+    bar:SetSize(120, 10)
+    bar:SetPoint("BOTTOMLEFT", 26, 6)
+    bar:SetStatusBarTexture("Interface\\TargetingFrame\\UI-StatusBar")
+    bar:SetStatusBarColor(0.85, 0.05, 0.05)
+    bar:SetMinMaxValues(0, 100)
+    bar:SetValue(70)
+    local bg = bar:CreateTexture(nil, "BACKGROUND")
+    bg:SetPoint("TOPLEFT", -1, 1)
+    bg:SetPoint("BOTTOMRIGHT", 1, -1)
+    bg:SetColorTexture(0, 0, 0, 0.85)
+    local name = f:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    name:SetPoint("BOTTOM", bar, "TOP", 0, 3)
+    name:SetText(_G.ENEMY or "Enemy")
+    local icon = f:CreateTexture(nil, "OVERLAY")
+    icon:SetSize(14, 14)
+    icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    icon:SetPoint("RIGHT", bar, "LEFT", -5, 0)
+    icon:SetTexture(ns.GetProfessionIcon("tailoring"))
+    return f
+end
 local BuildAbout -- más abajo
 local HEADER_HEIGHT = 24
 
@@ -125,12 +157,15 @@ function ns.BuildOptions(parent)
         end)
         local body = CreateFrame("Frame", nil, child)
         if group.options then
-            for i, opt in ipairs(group.options) do
+            local rowY = 4
+            for _, opt in ipairs(group.options) do
                 local cb = CreateFrame("CheckButton", nil, body, "UICheckButtonTemplate")
                 cb:SetSize(26, 26)
-                cb:SetPoint("TOPLEFT", 6, -4 - (i - 1) * CHECK_ROW)
+                cb:SetPoint("TOPLEFT", 6, -rowY)
+                rowY = rowY + CHECK_ROW
                 cb:SetScript("OnClick", function(self)
                     ns.SetSetting(opt.key, self:GetChecked() and true or false)
+                    if self.preview then self.preview:SetAlpha(self:GetChecked() and 1 or 0.4) end
                 end)
                 local label = cb:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
                 label:SetPoint("LEFT", cb, "RIGHT", 4, 0)
@@ -139,9 +174,16 @@ function ns.BuildOptions(parent)
                 desc:SetPoint("TOPLEFT", label, "BOTTOMLEFT", 0, -2)
                 desc:SetText(opt.desc)
                 cb.key = opt.key
+                if opt.preview then
+                    -- Debajo de la descripción; se atenúa con la opción apagada.
+                    local p = PREVIEWS[opt.preview](body)
+                    p:SetPoint("TOPLEFT", 36, -(rowY - 6))
+                    rowY = rowY + PREVIEW_HEIGHT[opt.preview]
+                    cb.preview = p
+                end
                 checks[#checks + 1] = cb
             end
-            body.height = #group.options * CHECK_ROW + 8
+            body.height = rowY + 4
         else
             body.measure = BuildAbout(body)
             body.height = 300 -- provisional: se mide en Layout
@@ -177,7 +219,10 @@ function ns.BuildOptions(parent)
     -- Al mostrarse, marcar las casillas según las opciones guardadas (así las
     -- dos copias, la del addon y la del menú del juego, siempre coinciden).
     parent:SetScript("OnShow", function()
-        for _, cb in ipairs(checks) do cb:SetChecked(ns.GetSetting(cb.key)) end
+        for _, cb in ipairs(checks) do
+            cb:SetChecked(ns.GetSetting(cb.key))
+            if cb.preview then cb.preview:SetAlpha(cb:GetChecked() and 1 or 0.4) end
+        end
         Layout()
         C_Timer.After(0, Layout) -- otra vez cuando el juego ya ha maquetado los textos
     end)

@@ -576,6 +576,7 @@ ns.DEFAULT_SETTINGS = {
     otherFaction = false, -- mostrar vendedores y misiones de la otra facción
     showKnown = false,    -- incluir en la lista las recetas que ya conoces
     learnableOnly = false, -- sólo las recetas que tu nivel de profesión permite
+    zoneAllProfs = false, -- en "Esta zona", también las profesiones que no tienes
     hideBop = false,      -- en otras profesiones, ocultar las que se ligan al recogerlas
     groupBySlot = true,   -- agrupar la lista por pieza de equipo (o tipo de objeto)
     sortBy = "level",     -- columna por la que se ordena la lista: level, name, source
@@ -1261,6 +1262,76 @@ local function NpcInstance(npc)
         end
     end
     return dungeonIDs[npc.dungeon]
+end
+
+---------------------------------------------------------------------------
+-- "En esta zona": ¿se consigue la receta donde estás?
+-- Fuera de instancias, la zona del mapa (uiMapID de nivel zona o ciudad: si
+-- estás en una cueva o un edificio con mapa propio, se sube a su zona). Dentro
+-- de una mazmorra o banda, la instancia. Cuentan los mobs, vendedores,
+-- instructores, cofres y quien da las misiones; no el botín del mundo ni los
+-- contenedores (no tienen sitio). Los mobs de mazmorra no cuentan fuera de
+-- ella (su posición es la entrada).
+---------------------------------------------------------------------------
+local ZONE_TYPE = Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3
+
+-- { key, map = uiMapID o nil, instance = ID o nil, name } o nil si no se sabe.
+function ns.GetPlayerZone()
+    local instanceName, instanceType, _, _, _, _, _, instanceID = GetInstanceInfo()
+    if (instanceType == "party" or instanceType == "raid") and instanceID then
+        return { key = "i" .. instanceID, instance = instanceID, name = instanceName }
+    end
+    local mapID = C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player")
+    if not mapID then return nil end
+    local info = C_Map.GetMapInfo(mapID)
+    -- Subir de cueva/edificio (tipos mayores que zona) a la zona que lo contiene.
+    for _ = 1, 5 do
+        if not info or info.mapType <= ZONE_TYPE or not info.parentMapID or info.parentMapID == 0 then break end
+        local parent = C_Map.GetMapInfo(info.parentMapID)
+        if not parent then break end
+        mapID, info = info.parentMapID, parent
+    end
+    return { key = "m" .. mapID, map = mapID, name = info and info.name or "?" }
+end
+
+local function PlaceInZone(place, zone)
+    if not place then return false end
+    if zone.instance then return NpcInstance(place) == zone.instance end
+    if place.dungeon then return false end
+    local z = place.zspawns
+    for i = 1, #(z or {}), 3 do
+        if z[i] == zone.map then return true end
+    end
+    return false
+end
+
+local zoneCache = { key = nil, recipes = {} }
+-- ¿Se consigue esta receta en "zone" (de ns.GetPlayerZone), con las fuentes
+-- que puede usar el personaje?
+function ns.IsRecipeInZone(itemID, zone)
+    if not zone then return false end
+    local key = zone.key .. (ns.GetSetting("otherFaction") and "+" or "")
+    if zoneCache.key ~= key then zoneCache = { key = key, recipes = {} } end
+    local cached = zoneCache.recipes[itemID]
+    if cached ~= nil then return cached end
+    local recipe, found = ns.Data.recipes[itemID], false
+    for _, s in ipairs(recipe and recipe.sources or {}) do
+        if ns.IsSourceAvailable(s) then
+            if s.type == "drop" or s.type == "vendor" or s.type == "trainer" then
+                found = PlaceInZone(ns.Data.npcs[s.npc], zone)
+            elseif s.type == "object" then
+                found = PlaceInZone(ns.Data.objects and ns.Data.objects[s.object], zone)
+            elseif s.type == "quest" then
+                local q = ns.Data.quests[s.quest]
+                for _, giver in ipairs(q and q.givers or {}) do
+                    if PlaceInZone(ns.Data.npcs[giver], zone) then found = true break end
+                end
+            end
+            if found then break end
+        end
+    end
+    zoneCache.recipes[itemID] = found
+    return found
 end
 
 local function ChanceText(chance, classic)

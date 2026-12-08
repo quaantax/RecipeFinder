@@ -2,6 +2,14 @@
 
 Newest version first. When a tag is pushed, CurseForge packages the release and uses this file as the file's changelog (`manual-changelog` in `.pkgmeta`), so add the new version's section before tagging.
 
+### 0.4.1 (2026-12-08)
+- **Recipes in this zone**: new **This zone** button, left of Trainers. It lists the recipes from all your professions that you can get where you are (mobs that drop them, vendors, trainers, chests and quest givers in your zone or city; inside a dungeon or raid, the ones from that instance), grouped by profession. The list follows you as you change zones. A **Show all professions** checkbox under the list adds professions you don't have.
+- Grouped by slot, enchanting recipes no longer repeat the slot in their name ("Crusader" under "Weapon").
+- Bigger source icons in the recipe list.
+- Nameplates: the profession icon no longer covers Questie's quest item icon; it goes to its left.
+- Options: the nameplate option shows a sample nameplate with the icon.
+- The "What's new" window shows these notes once.
+
 ### 0.3.3 (2026-12-08)
 - **Recipe list updated**: the recipe data has been rebuilt.
 - Data: recipes from raids that aren't in WoW Forever yet (Molten Core, Blackwing Lair, Zul'Gurub, Ahn'Qiraj, Naxxramas) no longer show; 21 recipes that only dropped there are gone, and those raids' bosses are no longer listed as sources of other recipes.

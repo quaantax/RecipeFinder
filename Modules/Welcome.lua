@@ -13,16 +13,7 @@ local L = ns.L
 
 -- Cambiar NEWS_ID (y los textos NEWS_TEXT) cuando una versión traiga algo
 -- que merezca avisar. Si no cambia, no sale nada al actualizar.
-local NEWS_ID = "0.3.1"
-
--- Sólo en la 0.3.2 (quitar este bloque al cambiar NEWS_ID en la próxima
--- versión): la 0.3.1 enseñaba sus textos en español en cualquier cliente, así
--- que quien no juega en español vio las novedades en español. A ellos se las
--- volvemos a enseñar una vez, ya en su idioma; en español no cambia nada.
-do
-    local locale = GetLocale()
-    if locale ~= "esES" and locale ~= "esMX" then NEWS_ID = "0.3.2" end
-end
+local NEWS_ID = "0.4.1"
 
 local WIDTH = 440
 

@@ -43,10 +43,14 @@ local state = {
     rows = {},          -- lo que enseña la lista: itemIDs y, si se agrupa, cabeceras
     collapsedGroups = {}, -- grupos plegados ("profesión:grupo" = true)
     pinnedView = false, -- viendo las recetas fijadas (de todas las profesiones)
+    zoneView = false, -- viendo las recetas de tu zona (de todas tus profesiones)
     trainersProf = nil, -- profesión de la pantalla de instructores
     trainersRank = nil, -- rango elegido en esa pantalla (nil = tu siguiente)
     trainersRankProf = nil, -- profesión de ese rango (al cambiar, se vuelve al siguiente)
 }
+
+-- Vista de varias profesiones a la vez: las fijadas o las de tu zona.
+local function MultiView() return state.pinnedView or state.zoneView end
 
 -- Redibuja la pantalla de instructores (si está abierta). Se define al
 -- crearla (BuildTrainersPage); declarada aquí para que la vea todo el archivo.
@@ -103,6 +107,8 @@ local CATEGORIES = {
 }
 -- Como mucho, un icono por categoría en cada fila de la lista.
 local MAX_ROW_ICONS = #CATEGORY_ORDER
+local CAT_ICON_SIZE = 17 -- tamaño de esos iconos (la fila mide ROW_HEIGHT = 20)
+local CAT_ICON_STEP = CAT_ICON_SIZE + 2 -- de un icono al siguiente
 -- El botín que se liga al recogerlo lleva su propio icono (calavera).
 local BOP_ICON = "Interface\\Icons\\INV_Misc_Bone_HumanSkull_01"
 -- Marca verde de "ya aprendida" (la de las comprobaciones de banda).
@@ -222,13 +228,29 @@ local function GetRecipeGroup(itemID)
     return g
 end
 
+-- Nombre en la lista. Agrupando por pieza, los encantamientos van sin la
+-- pieza delante, que ya dice la cabecera del grupo:
+--   "Arma: cruzado" -> "Cruzado" (bajo "Arma")
+local function ListName(itemID)
+    local short = ns.GetRecipeShortName(itemID)
+    local recipe = ns.Data.recipes[itemID]
+    if MultiView() or not ns.GetSetting("groupBySlot")
+        or not (recipe and recipe.prof == "enchanting") then
+        return short
+    end
+    if GetRecipeGroup(itemID).key:sub(1, 5) ~= "ench:" then return short end
+    local rest = short:match("^.-%s+%-%s+(.+)$") or short:match("^.-:%s*(.+)$")
+    if not rest or rest == "" then return short end
+    return (rest:gsub("^%l", string.upper))
+end
+
 -- Filas de la lista a partir de state.list (ya ordenada): sin agrupar, las
 -- recetas tal cual; agrupando, una cabecera por grupo con sus recetas debajo
 -- (si no está plegado). Dentro de cada grupo se respeta el orden elegido.
 local function BuildRows()
     wipe(state.rows)
     -- Recetas fijadas: siempre agrupadas por profesión.
-    local byProf = state.pinnedView
+    local byProf = MultiView()
     if not byProf and not ns.GetSetting("groupBySlot") then
         for i, itemID in ipairs(state.list) do state.rows[i] = itemID end
         return
@@ -255,7 +277,7 @@ local function BuildRows()
         return a.label < b.label
     end)
     for _, g in ipairs(order) do
-        local collapseKey = (byProf and "pinned" or (state.prof or "")) .. ":" .. g.key
+        local collapseKey = (byProf and (state.zoneView and "zone" or "pinned") or (state.prof or "")) .. ":" .. g.key
         local collapsed = state.collapsedGroups[collapseKey] or false
         state.rows[#state.rows + 1] = {
             header = collapseKey, label = g.label, count = #g.items, collapsed = collapsed,
@@ -275,11 +297,18 @@ local function RebuildList()
     -- ver una profesión que no tienes (no saldría ninguna).
     -- Tampoco en las recetas fijadas (son de varias profesiones).
     local rank = ViewProfs()[state.prof] or 0
-    local learnableOnly = ns.GetSetting("learnableOnly") and not state.other and not state.pinnedView
+    local learnableOnly = ns.GetSetting("learnableOnly") and not state.other and not MultiView()
+    -- "Recetas de esta zona": las que se consiguen donde estás, de todas
+    -- tus profesiones (sin zona conocida no sale ninguna).
+    local zone = state.zoneView and ns.GetPlayerZone()
     for itemID, recipe in pairs(ns.Data.recipes) do
         local inView
         if state.pinnedView then
             inView = ns.IsRecipePinned(itemID)
+        elseif state.zoneView then
+            -- De tus profesiones, o de todas con "Mostrar todas las profesiones".
+            inView = (ns.GetSetting("zoneAllProfs") or ViewProfs()[recipe.prof] ~= nil)
+                and zone and ns.IsRecipeInZone(itemID, zone)
         else
             inView = recipe.prof == state.prof
         end
@@ -288,7 +317,7 @@ local function RebuildList()
             and (not learnableOnly or ns.GetRecipeSkill(recipe) <= rank)
             -- "Ocultar BoP": sólo viendo una profesión que no tienes (esas
             -- recetas, si te tocan, no las podrías aprender ni pasar a otro).
-            and not (state.other and not state.pinnedView and recipe.bop and ns.GetSetting("hideBop"))
+            and not (state.other and not MultiView() and recipe.bop and ns.GetSetting("hideBop"))
             and PassesFilters(recipe)
             and (state.search == "" or ns.SearchText(ns.GetRecipeName(itemID)):find(state.search, 1, true))
         then
@@ -855,14 +884,14 @@ local function UpdateList()
             local skill = ns.GetRecipeSkill(recipe)
             row.pinMark:SetShown(ns.IsRecipePinned(itemID))
             -- En las fijadas, el nivel del personaje en la profesión de cada receta.
-            if state.pinnedView then rank = ViewProfs()[recipe.prof] or 0 end
+            if MultiView() then rank = ViewProfs()[recipe.prof] or 0 end
             if known then
                 -- Ya aprendida: nombre en gris y una marca verde en vez del nivel.
-                row.name:SetText("|cff808080" .. ns.GetRecipeShortName(itemID) .. "|r")
+                row.name:SetText("|cff808080" .. ListName(itemID) .. "|r")
                 row.skill:SetText(READY_CHECK_ICON)
             else
                 local color = ITEM_QUALITY_COLORS[recipe.quality]
-                row.name:SetText((color and color.hex or "") .. ns.GetRecipeShortName(itemID) .. "|r")
+                row.name:SetText((color and color.hex or "") .. ListName(itemID) .. "|r")
                 row.skill:SetText(skill)
                 -- Color de dificultad (rojo: aún no puedes aprenderla).
                 local r, g, b = ns.GetRecipeDifficulty(recipe, rank)
@@ -887,9 +916,9 @@ local function UpdateList()
             -- dejar que el nombre llegue hasta el primero.
             for k = 1, n do
                 row.catIcons[k]:ClearAllPoints()
-                row.catIcons[k]:SetPoint("RIGHT", -36 - (n - k) * 16, 0)
+                row.catIcons[k]:SetPoint("RIGHT", -36 - (n - k) * CAT_ICON_STEP, 0)
             end
-            row.name:SetPoint("RIGHT", -36 - n * 16 - 4, 0)
+            row.name:SetPoint("RIGHT", -36 - n * CAT_ICON_STEP - 4, 0)
             row.selected:SetShown(itemID == state.selected)
             row:Show()
         else
@@ -908,6 +937,7 @@ local function UpdateList()
     end
     -- Sin recetas fijadas: cómo se fijan.
     frame.pinnedEmpty:SetShown(state.pinnedView and #state.list == 0)
+    frame.zoneEmpty:SetShown(state.zoneView and #state.list == 0)
 end
 
 -- Borde dorado que late alrededor de un botón (rango nuevo disponible).
@@ -1038,6 +1068,7 @@ local function UpdateProfessionButtons()
                 state.prof = self.key
                 state.other = false
                 state.pinnedView = false
+                state.zoneView = false
                 state.selected = nil
                 frame.SelectTab("recipes") -- por si estabas en opciones
                 UpdateProfessionButtons()
@@ -1055,7 +1086,7 @@ local function UpdateProfessionButtons()
         b.key = key
         b.iconTex:SetTexture(ns.GetProfessionIcon(key))
         -- La activa queda iluminada (ninguna si estás en opciones).
-        b:SetChecked(not state.other and not state.pinnedView and key == state.prof and not frame.optionsPage:IsShown())
+        b:SetChecked(not state.other and not MultiView() and key == state.prof and not frame.optionsPage:IsShown())
         b:Show()
     end
     for i = #profs + 1, #frame.profButtons do frame.profButtons[i]:Hide() end
@@ -1069,7 +1100,7 @@ local function UpdateProfessionButtons()
     end
     other:SetShown(anyOther)
     other.iconTex:SetTexture(state.other and ns.GetProfessionIcon(state.prof) or OTHER_ICON)
-    other:SetChecked(state.other and not state.pinnedView and not frame.optionsPage:IsShown())
+    other:SetChecked(state.other and not MultiView() and not frame.optionsPage:IsShown())
 
     -- Título arriba a la izquierda: profesión activa y tu nivel. Con el
     -- estilo de Forever, el icono va en el retrato y el nivel en la barra.
@@ -1097,21 +1128,27 @@ local function UpdateProfessionButtons()
         frame.profTitle:SetText("")
     end
 
-    -- Viendo las fijadas: el título lo dice y la barra de nivel queda vacía.
-    if state.pinnedView then
+    -- Viendo las fijadas o las de tu zona: el título lo dice y la barra de
+    -- nivel queda vacía.
+    if MultiView() then
+        local zone = state.zoneView and ns.GetPlayerZone()
+        local title = state.pinnedView and L.PINNED_TITLE or L.ZONE_TITLE:format(zone and zone.name or "?")
         if frame.rankBar then
             frame.rankBar:SetValue(0)
             frame.rankBar:GetParent():Show()
-            frame.profTitle:SetText(L.PINNED_TITLE)
+            frame.profTitle:SetText(title)
         else
-            frame.profTitle:SetText(ns.PIN_ICON_TEXT .. " " .. L.PINNED_TITLE)
+            frame.profTitle:SetText((state.pinnedView and (ns.PIN_ICON_TEXT .. " ") or "") .. title)
         end
     end
     if frame.UpdatePinnedButton then frame.UpdatePinnedButton() end
+    if frame.UpdateZoneButton then frame.UpdateZoneButton() end
 
-    frame.empty:SetShown(#profs == 0 and not state.other and not state.pinnedView)
+    frame.empty:SetShown(#profs == 0 and not state.other and not MultiView())
     -- "Ocultar BoP" sólo en la pestaña de otras profesiones.
-    if frame.ShowBopCheck then frame.ShowBopCheck(state.other and not state.pinnedView) end
+    if frame.ShowBopCheck then frame.ShowBopCheck(state.other and not MultiView()) end
+    -- "Mostrar todas las profesiones" sólo en la vista de tu zona.
+    if frame.ShowZoneAllCheck then frame.ShowZoneAllCheck(state.zoneView) end
 end
 
 ---------------------------------------------------------------------------
@@ -1146,8 +1183,8 @@ local function CreateRow(parent, index)
     -- mostrar qué significa cada icono.
     for i = 1, MAX_ROW_ICONS do
         local icon = CreateFrame("Frame", nil, row)
-        icon:SetSize(14, 14)
-        icon:SetPoint("RIGHT", -36 - (MAX_ROW_ICONS - i) * 16, 0)
+        icon:SetSize(CAT_ICON_SIZE, CAT_ICON_SIZE)
+        icon:SetPoint("RIGHT", -36 - (MAX_ROW_ICONS - i) * CAT_ICON_STEP, 0)
         icon.tex = icon:CreateTexture(nil, "ARTWORK")
         icon.tex:SetAllPoints()
         icon:EnableMouse(true)
@@ -2245,6 +2282,53 @@ local function CreateBrowser()
     end)
     trainersButton:SetScript("OnLeave", function() tip:Hide() end)
 
+    -- Botón "Recetas de esta zona", a la izquierda del de instructores: las
+    -- recetas de todas tus profesiones que se consiguen donde estás (como la
+    -- vista de fijadas). La lista se actualiza al cambiar de zona.
+    local zoneButton = CreateFrame("Button", nil, page, "UIPanelButtonTemplate")
+    zoneButton:SetSize(120, 22)
+    zoneButton:SetPoint("RIGHT", trainersButton, "LEFT", -6, 0)
+    zoneButton.icon = zoneButton:CreateTexture(nil, "OVERLAY")
+    zoneButton.icon:SetSize(16, 16)
+    zoneButton.icon:SetPoint("LEFT", 6, 0)
+    zoneButton.icon:SetTexture("Interface\\Icons\\INV_Misc_Map_01")
+    zoneButton:SetText("    " .. L.ZONE_BUTTON)
+    function f.UpdateZoneButton()
+        if state.zoneView then zoneButton:LockHighlight() else zoneButton:UnlockHighlight() end
+    end
+    zoneButton:SetScript("OnClick", function()
+        state.zoneView = not state.zoneView
+        state.pinnedView = false
+        state.selected = nil
+        f.SelectTab("recipes")
+        UpdateProfessionButtons()
+        Refresh()
+    end)
+    zoneButton:SetScript("OnEnter", function(self)
+        tip:SetOwner(self, "ANCHOR_TOP")
+        tip:SetText(L.ZONE_BUTTON)
+        local zone = ns.GetPlayerZone()
+        tip:AddLine(L.ZONE_BUTTON_DESC:format(zone and zone.name or "?"), 1, 1, 1, true)
+        tip:Show()
+    end)
+    zoneButton:SetScript("OnLeave", function() tip:Hide() end)
+    local zoneEvents = CreateFrame("Frame", nil, page)
+    zoneEvents:RegisterEvent("ZONE_CHANGED_NEW_AREA")
+    zoneEvents:RegisterEvent("ZONE_CHANGED")
+    zoneEvents:RegisterEvent("ZONE_CHANGED_INDOORS")
+    local lastZoneKey
+    zoneEvents:SetScript("OnEvent", function()
+        local zone = ns.GetPlayerZone()
+        local key = zone and zone.key
+        if key == lastZoneKey then return end
+        lastZoneKey = key
+        if state.zoneView and f:IsShown() then
+            state.selected = nil
+            UpdateProfessionButtons()
+            Refresh()
+        end
+    end)
+
     -- Buscador
     -- Con el estilo de Forever, el buscador del juego (lupa, "Buscar" y botón
     -- para borrar); sus propios scripts se mantienen, el nuestro se añade.
@@ -2396,6 +2480,7 @@ local function CreateBrowser()
     f.UpdatePinnedButton = UpdatePinnedButton
     pinnedButton:SetScript("OnClick", function()
         state.pinnedView = not state.pinnedView
+        state.zoneView = false
         state.selected = nil
         menu:Hide()
         f.SelectTab("recipes") -- (SelectTab se define más abajo)
@@ -2421,9 +2506,9 @@ local function CreateBrowser()
         if f.trainersPage then f.trainersPage:SetShown(name == "trainers") end
         if f.gear then f.gear:SetChecked(name == "options") end
         for _, b in ipairs(f.profButtons) do
-            b:SetChecked(name == "recipes" and not state.other and not state.pinnedView and b.key == state.prof)
+            b:SetChecked(name == "recipes" and not state.other and not MultiView() and b.key == state.prof)
         end
-        if f.otherTab then f.otherTab:SetChecked(name == "recipes" and state.other and not state.pinnedView) end
+        if f.otherTab then f.otherTab:SetChecked(name == "recipes" and state.other and not MultiView()) end
     end
     f.SelectTab = SelectTab
     SelectTab("recipes")
@@ -2533,6 +2618,34 @@ local function CreateBrowser()
         bopText:SetShown(show)
     end
     f.ShowBopCheck(false)
+
+    -- Casilla "Mostrar todas las profesiones", en el mismo sitio que la de
+    -- BoP (nunca salen a la vez). Sólo se ve en la vista de tu zona.
+    local allText = page:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    allText:SetPoint("RIGHT", learnCb, "LEFT", -12, 0)
+    allText:SetText(L.ZONE_ALL_PROFS)
+    local allCb = CreateFrame("CheckButton", nil, page, "UICheckButtonTemplate")
+    allCb:SetSize(24, 24)
+    allCb:SetPoint("RIGHT", allText, "LEFT", -2, 0)
+    allCb:SetChecked(ns.GetSetting("zoneAllProfs"))
+    allCb:SetHitRectInsets(0, -(allText:GetStringWidth() + 2), 0, 0)
+    allCb:SetScript("OnClick", function(self)
+        ns.SetSetting("zoneAllProfs", self:GetChecked() and true or false)
+        state.selected = nil
+        Refresh()
+    end)
+    allCb:SetScript("OnEnter", function(self)
+        tip:SetOwner(self, "ANCHOR_TOP")
+        tip:SetText(L.ZONE_ALL_PROFS)
+        tip:AddLine(L.ZONE_ALL_PROFS_DESC, 1, 1, 1, true)
+        tip:Show()
+    end)
+    allCb:SetScript("OnLeave", function() tip:Hide() end)
+    function f.ShowZoneAllCheck(show)
+        allCb:SetShown(show)
+        allText:SetShown(show)
+    end
+    f.ShowZoneAllCheck(false)
     local detailPanel = CreatePanel(RIGHT_X)
     -- Botón "Instructores": alineado a la derecha del detalle, por encima del
     -- icono y la estrella de la receta (que llegan a 42 px sobre el panel).
@@ -2641,6 +2754,13 @@ local function CreateBrowser()
     f.pinnedEmpty:SetJustifyH("CENTER")
     f.pinnedEmpty:SetText(L.PINNED_EMPTY)
     f.pinnedEmpty:Hide()
+    -- Lo mismo en la de tu zona: no hay nada aquí.
+    f.zoneEmpty = page:CreateFontString(nil, "OVERLAY", "GameFontDisable")
+    f.zoneEmpty:SetPoint("TOPLEFT", scroll, "TOPLEFT", 16, -40)
+    f.zoneEmpty:SetPoint("TOPRIGHT", scroll, "TOPRIGHT", -16, -40)
+    f.zoneEmpty:SetJustifyH("CENTER")
+    f.zoneEmpty:SetText(L.ZONE_EMPTY)
+    f.zoneEmpty:Hide()
     f.rows = {}
     for i = 1, NUM_ROWS do f.rows[i] = CreateRow(page, i) end
 
@@ -2814,6 +2934,7 @@ local function CreateBrowser()
                     state.prof = self.key
                     state.other = true
                     state.pinnedView = false
+                    state.zoneView = false
                     state.selected = nil
                     otherMenu:Hide()
                     SelectTab("recipes")

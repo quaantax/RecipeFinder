@@ -40,15 +40,36 @@ local function GetIcon(plate, i)
     return icon
 end
 
+-- Icono de Questie en esta placa ("suelta un objeto de misión"), o nil.
+-- Questie lo pone en un marco sin nombre, hijo de la placa, con la textura en
+-- .Icon (y la vacía al quitarlo); no da API para encontrarlo. No se puede
+-- medir dónde está la barra de vida (el juego no deja medir las placas:
+-- "Can't measure restricted regions"), así que lo buscamos por cómo es.
+local function QuestieIcon(plate)
+    for _, c in ipairs({ plate:GetChildren() }) do
+        if c ~= plate.UnitFrame and c:IsShown() and type(c.Icon) == "table"
+            and c.Icon.GetTexture and c.Icon:GetTexture() then
+            return c
+        end
+    end
+end
+
 -- El primer icono va a la izquierda de la barra de vida, centrado con ella.
--- Si la placa no tiene la barra del juego (addons como Plater), a la
--- izquierda de la placa.
+-- Si Questie ha puesto ahí su icono, a la izquierda del suyo (y a su altura),
+-- para no taparlo. Si la placa no tiene la barra del juego (addons como
+-- Plater), a la izquierda de la placa.
 local function AnchorFirst(plate, icon)
     local bar = plate.UnitFrame and (plate.UnitFrame.healthBar or plate.UnitFrame.HealthBarsContainer)
     icon:ClearAllPoints()
-    if bar and bar.IsShown and bar:IsShown() then
+    local ok, questie = pcall(QuestieIcon, plate)
+    if ok and questie then
+        icon.anchor = "questie" -- para /rfinder target
+        icon:SetPoint("RIGHT", questie, "LEFT", -2, 0)
+    elseif bar and bar.IsShown and bar:IsShown() then
+        icon.anchor = "bar"
         icon:SetPoint("RIGHT", bar, "LEFT", -5, 0) -- 5 px de separación con la barra
     else
+        icon.anchor = "plate"
         icon:SetPoint("RIGHT", plate, "LEFT", 0, 0)
     end
 end
@@ -88,7 +109,16 @@ local function UpdatePlate(unit)
     end
 
     local n = math.min(#profs, MAX_ICONS)
-    if n > 0 then AnchorFirst(plate, GetIcon(plate, 1)) end
+    if n > 0 then
+        AnchorFirst(plate, GetIcon(plate, 1))
+        -- El icono de misión del juego puede salir un poco después que la
+        -- placa: volver a colocarlo en cuanto esté.
+        C_Timer.After(0.2, function()
+            if C_NamePlate.GetNamePlateForUnit(unit) == plate and icons[plate][1]:IsShown() then
+                pcall(AnchorFirst, plate, icons[plate][1])
+            end
+        end)
+    end
     for i = 1, n do
         local icon = GetIcon(plate, i)
         icon:SetTexture(ns.GetProfessionIcon(profs[i]))
@@ -121,14 +151,37 @@ function ns.DebugNameplate(unit)
     for _, icon in ipairs(icons[plate] or {}) do
         if icon:IsShown() then shown = shown + 1 end
     end
-    return ("%d icon(s)"):format(shown)
+    local first = icons[plate] and icons[plate][1]
+    local where = ""
+    if first and first:IsShown() then
+        where = (", next to %s"):format(tostring(first.anchor))
+    end
+    return ("%d icon(s)%s"):format(shown, where)
+end
+
+-- Al cambiar las misiones el juego pone o quita su icono de "suelta un objeto
+-- de misión" en las placas: recolocar los nuestros (agrupado: el evento salta
+-- muchas veces seguidas).
+local relayoutPending = false
+local function RelayoutSoon()
+    if relayoutPending then return end
+    relayoutPending = true
+    C_Timer.After(0.3, function()
+        relayoutPending = false
+        for plate, list in pairs(icons) do
+            if list[1] and list[1]:IsShown() then pcall(AnchorFirst, plate, list[1]) end
+        end
+    end)
 end
 
 local frame = CreateFrame("Frame")
 frame:RegisterEvent("NAME_PLATE_UNIT_ADDED")
 frame:RegisterEvent("NAME_PLATE_UNIT_REMOVED")
+frame:RegisterEvent("QUEST_LOG_UPDATE")
 frame:SetScript("OnEvent", function(_, event, unit)
-    if event == "NAME_PLATE_UNIT_ADDED" then
+    if event == "QUEST_LOG_UPDATE" then
+        RelayoutSoon()
+    elseif event == "NAME_PLATE_UNIT_ADDED" then
         -- pcall: algunas placas (p. ej. aliados en mazmorras) son "prohibidas"
         -- y no se pueden modificar; en ese caso simplemente no hacemos nada.
         pcall(UpdatePlate, unit)
