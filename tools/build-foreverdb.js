@@ -494,6 +494,39 @@ function questieSources(itemID) {
 
     for (const list of worldDrops.values()) list.sort((a, b) => b[1] - a[1]);
 
+    // --- Bandas que aún no están en Forever ---------------------------------------
+    // ForeverDB trae el botín de las bandas de Classic aunque no estén abiertas.
+    // Se quitan como fuente; las recetas que sólo salían de ahí desaparecen.
+    // Al abrir una banda, quitarla de esta lista y regenerar.
+    const CLOSED_RAIDS = new Set(["molten core", "blackwing lair", "zul'gurub",
+        "ruins of ahn'qiraj", "temple of ahn'qiraj", "naxxramas"]);
+    const closedNpc = (id) => {
+        const n = npcs.get(id);
+        return !!(n && n.dungeon && CLOSED_RAIDS.has(n.dungeon.toLowerCase()));
+    };
+    const closedStats = { sources: 0, recipes: [] };
+    for (const [id, list] of worldDrops) {
+        const kept = list.filter((e) => !closedNpc(e[0]));
+        closedStats.sources += list.length - kept.length;
+        if (kept.length) worldDrops.set(id, kept); else worldDrops.delete(id);
+    }
+    for (const [id, recipe] of recipes) {
+        const before = recipe.sources.length;
+        recipe.sources = recipe.sources.filter((s) => !(s.type === "drop" && closedNpc(s.npc)));
+        // "N mobs distintos": contar sólo los que quedan (y quitarla si no queda
+        // ninguno; mobs = 0 querría decir "cualquier mob").
+        recipe.sources = recipe.sources.filter((s) => {
+            if (s.type !== "world" || !(s.mobs > 0)) return true;
+            const list = worldDrops.get(id) || [];
+            s.mobs = list.length;
+            s.chance = Math.max(0, ...list.map((e) => e[1]));
+            return list.length > 0;
+        });
+        closedStats.sources += before - recipe.sources.length;
+        if (!recipe.sources.length && before) { recipes.delete(id); worldDrops.delete(id); closedStats.recipes.push(recipe.name); }
+    }
+    console.log(`Bandas cerradas: ${closedStats.sources} fuentes quitadas; recetas quitadas (${closedStats.recipes.length}): ${closedStats.recipes.join(", ")}`);
+
     // --- Instructores de cada profesión (guía de rangos) -------------------------
     // Los instructores salen de ForeverDB (primera página de /professions/<slug>)
     // y su rango de tools/trainer-ranks.js, por nombre. Los de la tabla que

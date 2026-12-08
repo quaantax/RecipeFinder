@@ -64,12 +64,17 @@ Say what happened and, if a Lua error shows up, paste it (turn errors on with `/
 - `/rfinder`: open or close the window
 - `/rfinder options`: options
 - `/rfinder target`: recipes dropped by your target
+- `/rfinder trainers`: open the trainers guide
 - `/rfinder bug`: version info for bug reports
 - `/rfinder welcome`: show the first-run notice again
 - `/rfinder news`: show what's new in this version
 
 ### License
 GPL v3. Source code: https://github.com/quaantax/RecipeFinder
+
+## Changelog for 0.3.3
+- **Recipe list updated**: the recipe data has been rebuilt.
+- Data: recipes from raids that aren't in WoW Forever yet (Molten Core, Blackwing Lair, Zul'Gurub, Ahn'Qiraj, Naxxramas) no longer show. 21 recipes that only dropped there are gone, and those raids' bosses are no longer listed as sources of other recipes. Onyxia's Lair stays.
 
 ## Changelog for 0.3.2
 - Fix: in 0.3.1 the interface showed its Spanish texts on every client, whatever its language. English (and any other non-Spanish) clients are back in English. Players on those clients see the "What's new" window once more, now in their language.
@@ -82,9 +87,9 @@ GPL v3. Source code: https://github.com/quaantax/RecipeFinder
 - Trainer ranks come from a hand-made list checked against WoW Forever and Classic trainer guides.
 
 ## Upload checklist
-- File: `dist/RecipeFinder-0.3.2.zip` (made with `node tools/package.js`).
-- Display name: `RecipeFinder 0.3.2`. Release type: Release.
+- File: `dist/RecipeFinder-0.3.3.zip` (made with `node tools/package.js`).
+- Display name: `RecipeFinder 0.3.3`. Release type: Release.
 - Game version: pick the one that matches WoW Forever (Interface 16001) if CurseForge lists it.
-- Changelog: comes from `CHANGELOG.md` when the webhook packages the tag; for a manual upload, paste the "Changelog for 0.3.2" block above.
+- Changelog: comes from `CHANGELOG.md` when the webhook packages the tag; for a manual upload, paste the "Changelog for 0.3.3" block above.
 - License: GNU General Public License v3 (GPLv3).
 - Source: https://github.com/quaantax/RecipeFinder ; Issues: https://github.com/quaantax/RecipeFinder/issues

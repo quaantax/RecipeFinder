@@ -2,6 +2,10 @@
 
 Newest version first. When a tag is pushed, CurseForge packages the release and uses this file as the file's changelog (`manual-changelog` in `.pkgmeta`), so add the new version's section before tagging.
 
+### 0.3.3 (2026-12-08)
+- **Recipe list updated**: the recipe data has been rebuilt.
+- Data: recipes from raids that aren't in WoW Forever yet (Molten Core, Blackwing Lair, Zul'Gurub, Ahn'Qiraj, Naxxramas) no longer show; 21 recipes that only dropped there are gone, and those raids' bosses are no longer listed as sources of other recipes.
+
 ### 0.3.2 (2026-12-07)
 - Fix: in 0.3.1 the interface showed its Spanish texts on every client, whatever its language. English (and any other non-Spanish) clients are back in English. Players on those clients see the "What's new" window once more, now in their language.
 
