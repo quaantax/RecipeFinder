@@ -1535,6 +1535,7 @@ end
 function ns.CheckRankUps()
     -- El brillo del botón "Instructores" va aparte del aviso (siempre).
     if ns.UpdateTrainersGlow then ns.UpdateTrainersGlow() end
+    if ns.UpdateMinimapAlert then ns.UpdateMinimapAlert() end -- (el "!" del botón del minimapa)
     if not (charDB and ns.GetSetting("rankAlert")) then return end
     charDB.rankAlerts = charDB.rankAlerts or {}
     for prof, skill in pairs(ns.professionSkills) do

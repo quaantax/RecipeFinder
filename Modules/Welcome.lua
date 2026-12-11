@@ -13,9 +13,19 @@ local L = ns.L
 
 -- Cambiar NEWS_ID (y los textos NEWS_TEXT) cuando una versión traiga algo
 -- que merezca avisar. Si no cambia, no sale nada al actualizar.
-local NEWS_ID = "0.4.1"
+local NEWS_ID = "0.5.0"
 
 local WIDTH = 440
+
+-- El texto de novedades, con los nombres de tu facción: {TAB} (la pestaña,
+-- L.COMMERCE_TAB_<bando>) y {FACTION} (L.COMMERCE_FACTION_<bando>).
+local function NewsText()
+    local side = UnitFactionGroup and UnitFactionGroup("player")
+    if side ~= "Horde" then side = "Alliance" end
+    local tab = L["COMMERCE_TAB_" .. side] or ""
+    local faction = L["COMMERCE_FACTION_" .. side] or ""
+    return (L.NEWS_TEXT:gsub("{TAB}", function() return tab end):gsub("{FACTION}", function() return faction end))
+end
 
 -- Ventana con título, texto, (opcional) enlace para copiar y botón "OK".
 -- name: nombre global (para cerrarla con Escape). onHide: al cerrarla.
@@ -106,7 +116,7 @@ end
 local news
 
 function ns.ShowNews()
-    news = news or CreateDialog("RecipeFinderNews", L.NEWS_TITLE:format(NEWS_ID), L.NEWS_TEXT,
+    news = news or CreateDialog("RecipeFinderNews", L.NEWS_TITLE:format(NEWS_ID), NewsText(),
         nil, L.WELCOME_OK, function()
             -- Vistas: no volver a mostrarlas hasta la próxima novedad.
             if RecipeFinderDB then RecipeFinderDB.newsSeen = NEWS_ID end

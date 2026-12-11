@@ -1,77 +1,26 @@
 # CurseForge: text to paste
 
-Not part of the addon (not in the release zip). Copy each block into the matching field when creating the project or uploading a file.
+Not part of the addon (not in the release zip). Copy each block into the matching field when creating the project or uploading a file. The project description is in its own file, `CURSEFORGE-DESCRIPTION.md`, so it can be copied whole.
 
 ## Project name
-RecipeFinder
+RecipeFinder (Recipes + trainer guides)
 
 ## Summary (short description, one line)
 Shows the profession recipes you are missing in WoW Forever and where to get them: drops with chances, vendors with prices, quests and trainers.
 
 ## Description
+In `CURSEFORGE-DESCRIPTION.md`: copy that whole file (and only it) into the project's Description field.
 
-**RecipeFinder** shows the profession recipes your characters are missing in **World of Warcraft Forever** and **where to get each one**, without looking them up on a website.
-
-### Features
-- **Recipe window** (`/rfinder` or the minimap icon) that looks like Forever's own profession window: one tab per profession, search box, category filters and the recipes you don't know yet.
-- **Grouped list**: recipes grouped by equipment slot (head, chest, two-hand...) or item type, with collapsible headers.
-- **Difficulty colors** on the required skill (red, orange, yellow, green, grey), like the profession window.
-- **Where to get it**, for the selected recipe:
-  - mobs that drop it, with level, rank, **drop chance** and location;
-  - world drops, chests and containers;
-  - **vendors with the price** (money, or the currency or items they ask for) and the **reputation** required;
-  - quests and who gives them; trainers and their cost.
-- **Click a location** to open the map and set a waypoint (TomTom supported).
-- **This zone**: one click lists the recipes from all your professions that you can get where you are, and the list follows you as you move.
-
-### Pinned recipes
-- Pin any recipe with the **★** next to its name, or **right-click** it in the list, from **any profession**, even one this character doesn't have.
-- The **Pinned** button shows all your pinned recipes, grouped by profession.
-- Mobs that drop a pinned recipe list it in their **tooltip** and show its **profession icon** next to their health bar, until you learn it.
-- Pins are **shared by all your characters**: pin on your main, farm on your alt.
-- Pinning a recipe that binds when picked up, of a profession this character doesn't have, asks first (it couldn't be learned or traded).
-
-### Trainers guide
-- The **Trainers** button opens a guide to profession ranks for every profession, gathering ones included.
-- A **line with the four ranks** (Apprentice 1-75, Journeyman 75-150, Expert 150-225, Artisan 225-300) and your skill on it; click a rank to see what it needs (character level and skill) and what you are missing.
-- **Its trainers of your faction**, with the nearest one marked; click one for the map and a waypoint.
-- **Cooking, Fishing and First Aid**: the book or quest of each rank and who sells or gives it, with a guide to **Nat Pagle's four fish** and where to catch them.
-- **Annora** (Artisan Enchanting) with a picture of where she is inside Uldaman.
-- When a profession can learn its next rank, a **message on screen and in chat** says so, and the button glows.
-
-### Alerts while you play
-- **Mob tooltips** list the recipes they drop that you are missing or have pinned, with the chance.
-- **Enemy nameplates** show the profession icon of those recipes.
-- **Dungeons**: inside instances the game hides which mob is which, so when you enter a dungeon or raid, chat lists the recipes you want that drop there and who drops them.
-- **Vendors and auction house**: a **!** on recipes you or your other characters are missing; vendors also list them in chat (handy with limited stock).
-- **All your characters**: recipe tooltips say who is missing a recipe and who already knows it; you can browse another character's list.
-
-### Also
-- Browse professions you don't have (with a **Hide BoP** option).
-- Search ignores case and accents.
-- English and Spanish interface.
-
-### About the data
-The recipe data comes from **ForeverDB.net**, mob and chest positions from **QuestieDB**, and, where there is no Forever data yet, **Classic** (CMaNGOS). Some of it may be wrong or out of date in Forever. Drop chances that come from Classic are marked with **~**.
-
-**Data from [ForeverDB.net](https://foreverdb.net).**
-
-### Found a bug or wrong data?
-Please open an issue on GitHub: https://github.com/quaantax/RecipeFinder/issues
-
-Say what happened and, if a Lua error shows up, paste it (turn errors on with `/console scriptErrors 1`). Type `/rfinder bug` in game to see the version to include.
-
-### Commands
-- `/rfinder`: open or close the window
-- `/rfinder options`: options
-- `/rfinder target`: recipes dropped by your target
-- `/rfinder trainers`: open the trainers guide
-- `/rfinder bug`: version info for bug reports
-- `/rfinder welcome`: show the first-run notice again
-- `/rfinder news`: show what's new in this version
-
-### License
-GPL v3. Source code: https://github.com/quaantax/RecipeFinder
+## Changelog for 0.5.0
+- **Commerce Authority tab**: a new screen about your faction's supply organization, the Azeroth Commerce Authority for the Alliance or Durotar Supply and Logistics for the Horde (where the tab is called **Durotar Supply**). A card with your reputation, your Merchant's Favor and the camp (click for the map); how the Waylaid supply crates work and every way to raise the reputation, step by step, with a map marker for each camp NPC they name; the camp NPCs; and the profession's recipes sold for Favor, grouped by the reputation they need (and whether you have it), with their price and the ones you already know greyed out.
+- **Most profitable crates**: the 30 Waylaid crates sorted by gold per point of Favor, with each crate's cheapest bundle and its cost to fill, the empty crate's price added only if it isn't in your bags. Prices come from **TradeSkillMaster** or **Auctionator** (a dropdown picks one if you have both). The Favor per crate starts as an estimate (marked ~) and is replaced by what you actually get when you hand one in. Crates in your bags are marked; hover for every bundle and the cost breakdown; shift-click to link a crate in chat; a button refreshes the list while you buy and fill crates.
+- **Guide** button on that screen: a short tour that points at each section and explains it.
+- **New top menu**: Recipes, Trainers and Commerce Authority are now tabs with icons under the title (the old Trainers and Back buttons are gone). The **This zone** button moved to the top right of the details.
+- **New rank reminder**: when a profession can learn its next rank, the minimap button shows a pulsing **!** (its tooltip lists them), and the first time ever you open the window with a rank to learn, a tip points to the Trainers tab.
+- Search finds recipes by their English name too, and by the game's name before it is cached.
+- RecipeFinder is now in the minimap's **Addons** menu (top right), even with the minimap button hidden.
+- The window can be closed in combat.
+- The addon is now called **RecipeFinder (Recipes + trainer guides)**.
 
 ## Changelog for 0.4.1
 - **Recipes in this zone**: new **This zone** button, left of Trainers. It lists the recipes from all your professions that you can get where you are (mobs that drop them, vendors, trainers, chests and quest givers in your zone or city; inside a dungeon or raid, the ones from that instance), grouped by profession. The list follows you as you change zones. A **Show all professions** checkbox under the list adds professions you don't have.
@@ -96,9 +45,9 @@ GPL v3. Source code: https://github.com/quaantax/RecipeFinder
 - Trainer ranks come from a hand-made list checked against WoW Forever and Classic trainer guides.
 
 ## Upload checklist
-- File: `dist/RecipeFinder-0.4.1.zip` (made with `node tools/package.js`).
-- Display name: `RecipeFinder 0.4.1`. Release type: Release.
+- File: `dist/RecipeFinder-0.5.0.zip` (made with `node tools/package.js`).
+- Display name: `RecipeFinder 0.5.0`. Release type: Release.
 - Game version: pick the one that matches WoW Forever (Interface 16001) if CurseForge lists it.
-- Changelog: comes from `CHANGELOG.md` when the webhook packages the tag; for a manual upload, paste the "Changelog for 0.4.1" block above.
+- Changelog: comes from `CHANGELOG.md` when the webhook packages the tag; for a manual upload, paste the "Changelog for 0.5.0" block above.
 - License: GNU General Public License v3 (GPLv3).
 - Source: https://github.com/quaantax/RecipeFinder ; Issues: https://github.com/quaantax/RecipeFinder/issues

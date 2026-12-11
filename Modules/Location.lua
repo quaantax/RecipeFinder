@@ -75,6 +75,8 @@ local SOURCES = {
     obj = function(id) return ns.Data.objects and ns.Data.objects[id] end,
     -- Sitios de pesca de una misión (ns.GetRankSpots): { name, spawns = {}, zspawns }.
     spot = function(id) return ns.fishSpots and ns.fishSpots[id] end,
+    -- NPC del campamento de la Autoridad Comercial (Modules/Commerce.lua).
+    camp = function(id) return ns.commerceCamp and ns.commerceCamp[id] end,
 }
 
 -- Posición del jugador en coordenadas del mundo (las mismas que los datos):

@@ -12,6 +12,7 @@ ignore:
   - CHANGELOG.md
   - .editorconfig
   - CURSEFORGE.md
+  - CURSEFORGE-DESCRIPTION.md
   - dist
   - media
   - RecipeFinder_Dev.toc
